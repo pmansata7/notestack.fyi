@@ -1,6 +1,6 @@
 # Keeps the Supabase project active on the free tier (pauses after ~7 days without database activity).
 # Requires repository secrets (Settings → Secrets and variables → Actions):
-#   SUPABASE_URL          — e.g. https://YOUR_PROJECT_REF.supabase.co (same host as VITE_SUPABASE_URL on Vercel)
+#   SUPABASE_URL          — e.g. https://YOUR_PROJECT_REF.supabase.co
 #   SUPABASE_ANON_KEY     — Supabase Dashboard → Project Settings → API → publishable or legacy anon key
 
 name: Supabase heartbeat
@@ -14,7 +14,7 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping via PostgREST (database activity)
+      - name: Touch via PostgREST RPC (INSERT + DELETE)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -31,28 +31,30 @@ jobs:
           host="${host#http://}"
           host="${host%%/*}"
           echo "Target Supabase host: ${host}"
-          echo "Must match Vercel VITE_SUPABASE_URL and GitHub secret SUPABASE_PROJECT_REF (migrate workflow)."
 
-          # /auth/v1/health returns 200 without querying Postgres; free-tier pause uses database activity.
-          # public.app_releases allows anon SELECT where is_latest = true (see supabase/migrations).
-          url="${SUPABASE_URL%/}/rest/v1/app_releases?select=id&limit=1"
+          # /auth/v1/health returns 200 without touching Postgres; free-tier pause uses database activity.
+          # infrastructure_heartbeat_touch() is SECURITY DEFINER (see supabase/migrations/20261129180000_infrastructure_heartbeat.sql).
+          rpc_url="${SUPABASE_URL%/}/rest/v1/rpc/infrastructure_heartbeat_touch"
 
           http_code="$(curl -fS -o /tmp/supabase-heartbeat-body.txt -w '%{http_code}' \
+            -X POST \
             -H "apikey: ${SUPABASE_ANON_KEY}" \
             -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
-            -H "Accept: application/json" \
-            "${url}")" || {
-            echo "GET ${url} failed (curl -f; expected HTTP 200)."
+            -H "Content-Type: application/json" \
+            -H "Prefer: return=minimal" \
+            -d '{}' \
+            "${rpc_url}")" || {
+            echo "POST ${rpc_url} failed (curl -f; expected HTTP 204)."
             exit 1
           }
 
-          echo "GET ${url} → HTTP ${http_code}"
+          echo "POST ${rpc_url} → HTTP ${http_code}"
           head -c 500 /tmp/supabase-heartbeat-body.txt 2>/dev/null || true
           echo
 
-          if [ "${http_code}" != "200" ]; then
-            echo "Supabase heartbeat failed (expected HTTP 200)."
+          if [ "${http_code}" != "204" ] && [ "${http_code}" != "200" ]; then
+            echo "Supabase heartbeat failed (expected HTTP 204 or 200)."
             exit 1
           fi
 
-          echo "Supabase heartbeat OK (PostgREST query reached the database)."
+          echo "Supabase heartbeat OK (RPC INSERT+DELETE reached the database)."
