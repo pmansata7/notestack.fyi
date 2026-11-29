@@ -31,7 +31,8 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Pinned: `latest` resolves via GitHub API and can fail with rate limit on GHA.
+          version: 3.4.0
 
       - name: Validate DIRECT_URL secret
         env:
