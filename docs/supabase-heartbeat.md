@@ -2,7 +2,7 @@
 
 Supabase **pauses** projects on the free plan after about **7 days without sufficient database activity** (not merely API-gateway traffic). See [Supabase: Project pausing](https://supabase.com/docs/guides/platform/free-project-pausing).
 
-A scheduled GitHub Action (`.github/workflows/supabase-heartbeat.yml`) runs every **3 days** and calls PostgREST RPC `infrastructure_heartbeat_touch`, which **inserts and deletes** one row in `public.infrastructure_heartbeat` (see `supabase/migrations/20261129180000_infrastructure_heartbeat.sql`). That produces real write activity without leaving data behind. Failed runs show up as red in the Actions tab.
+A scheduled GitHub Action (`.github/workflows/supabase-heartbeat.yml`) runs daily and calls PostgREST RPC `infrastructure_heartbeat_touch`, which **inserts and deletes** one row in `public.infrastructure_heartbeat` (see `supabase/migrations/20261129180000_infrastructure_heartbeat.sql`). That produces real write activity without leaving data behind. Failed runs show up as red in the Actions tab.
 
 **Do not use `GET /auth/v1/health` alone** for keepalive: it returns HTTP 200 without touching your database, so scheduled jobs can stay green while the project still pauses.
 
