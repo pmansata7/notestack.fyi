@@ -1,0 +1,74 @@
+# Fails if any UTC calendar day in the last 7 days had zero successful heartbeat runs.
+name: Supabase heartbeat weekly audit
+
+on:
+  schedule:
+    - cron: "0 16 * * 1"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check heartbeat coverage (last 7 UTC days)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const { execFileSync } = require("child_process");
+
+          const runs = JSON.parse(
+            execFileSync(
+              "gh",
+              [
+                "run",
+                "list",
+                "--workflow=supabase-heartbeat.yml",
+                "--json=createdAt,conclusion",
+                "--limit=50",
+              ],
+              { encoding: "utf8" },
+            ),
+          );
+
+          const successDays = new Set();
+          for (const run of runs) {
+            if (run.conclusion === "success") {
+              successDays.add(run.createdAt.slice(0, 10));
+            }
+          }
+
+          const missed = [];
+          const now = new Date();
+          for (let i = 0; i < 7; i++) {
+            const d = new Date(
+              Date.UTC(
+                now.getUTCFullYear(),
+                now.getUTCMonth(),
+                now.getUTCDate() - i,
+              ),
+            );
+            const day = d.toISOString().slice(0, 10);
+            if (!successDays.has(day)) {
+              missed.push(day);
+            }
+          }
+
+          if (missed.length) {
+            console.error(
+              "UTC days in the last 7 with zero successful Supabase heartbeat runs:",
+            );
+            for (const day of missed.sort()) {
+              console.error(`  - ${day}`);
+            }
+            process.exit(1);
+          }
+
+          console.log(
+            "OK: each of the last 7 UTC days has at least one successful heartbeat run.",
+          );
+          NODE
