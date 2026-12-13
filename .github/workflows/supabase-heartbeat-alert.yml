@@ -1,0 +1,68 @@
+# Opens or updates a GitHub issue when heartbeat monitoring workflows fail.
+name: Supabase heartbeat alert
+
+on:
+  workflow_run:
+    workflows:
+      - Supabase heartbeat
+      - Supabase heartbeat weekly audit
+    types:
+      - completed
+
+permissions:
+  issues: write
+  actions: read
+
+jobs:
+  open-issue:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open or update alert issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const repoName = context.repo.repo;
+            const date = new Date().toISOString().slice(0, 10);
+            const title = `supabase-heartbeat failure: ${repoName} ${date}`;
+            const body = [
+              `Workflow **${run.name}** failed.`,
+              '',
+              `- Run: ${run.html_url}`,
+              `- Conclusion: ${run.conclusion}`,
+              `- Event: ${run.event}`,
+              `- Branch: ${run.head_branch}`,
+              '',
+              'See `docs/supabase-heartbeat.md` in this repository.',
+            ].join('\n');
+
+            const label = 'supabase-heartbeat';
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: label,
+            });
+
+            const prefix = `supabase-heartbeat failure: ${repoName}`;
+            const existing = issues.find((issue) => issue.title.startsWith(prefix));
+
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body: `Follow-up failure (${date}):\n\n${body}`,
+              });
+              core.info(`Commented on issue #${existing.number}`);
+            } else {
+              const { data: created } = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: [label],
+              });
+              core.info(`Created issue #${created.number}`);
+            }

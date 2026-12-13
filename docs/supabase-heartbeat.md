@@ -24,3 +24,28 @@ A scheduled GitHub Action (`.github/workflows/supabase-heartbeat.yml`) runs **tw
 ## Alternative: Supabase Pro
 
 Upgrading the project to **Supabase Pro** avoids pause-for-inactivity (see Supabase billing email / [billing docs](billing.md)). The heartbeat workflow is unnecessary on Pro but harmless if left enabled.
+
+## Monitoring and alerts
+
+### GitHub notifications
+
+In GitHub → **Settings** → **Notifications**, enable alerts for **Actions** workflow failures on repositories you watch (email and/or web). That complements the automation below when a heartbeat run fails.
+
+### Failure issues
+
+Workflow `.github/workflows/supabase-heartbeat-alert.yml` runs when **Supabase heartbeat** or **Supabase heartbeat weekly audit** completes with `failure`. It opens or updates a GitHub issue labeled `supabase-heartbeat` (title includes the repository name and date) and links the failed Actions run.
+
+### Weekly audit
+
+Workflow `.github/workflows/supabase-heartbeat-weekly-audit.yml` runs **Mondays at 16:00 UTC**. It inspects the last 50 **Supabase heartbeat** runs and **fails** if any UTC calendar day in the **last 7 days** had zero successful runs (scheduled and manual dispatches count the same). A failed audit can trigger the alert workflow above.
+
+### Vercel cron (second pinger)
+
+Where the app deploys on Vercel with a server route, a second schedule hits the same PostgREST RPC offset from GitHub Actions (**11:30** and **23:30 UTC** vs **02:00** and **14:00 UTC** on GHA).
+
+- Set **`CRON_SECRET`** in the Vercel project (generate a long random string; do not commit it).
+- Set **`SUPABASE_URL`** and **`SUPABASE_ANON_KEY`** on Vercel if not already present (may reuse `NEXT_PUBLIC_*` vars on Next.js apps via fallback in the route).
+- Vercel invokes the cron path with `Authorization: Bearer <CRON_SECRET>`.
+
+Static Vite-only deploys without a serverless API **rely on GitHub Actions only** (documented in the hardening report for that repo).
+**This repo:** static Vite on Vercel — **no** server cron route. Use GitHub Actions heartbeats only.
