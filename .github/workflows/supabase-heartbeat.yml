@@ -7,6 +7,7 @@ name: Supabase heartbeat
 
 on:
   schedule:
+    - cron: "0 2 * * *" # daily at 02:00 UTC (backup if 14:00 UTC run is skipped)
     - cron: "0 14 * * *" # daily at 14:00 UTC
   workflow_dispatch:
 
@@ -30,31 +31,66 @@ jobs:
           host="${SUPABASE_URL#https://}"
           host="${host#http://}"
           host="${host%%/*}"
-          echo "Target Supabase host: ${host}"
 
           # /auth/v1/health returns 200 without touching Postgres; free-tier pause uses database activity.
           # infrastructure_heartbeat_touch() is SECURITY DEFINER (see supabase/migrations/20261129180000_infrastructure_heartbeat.sql).
-          rpc_url="${SUPABASE_URL%/}/rest/v1/rpc/infrastructure_heartbeat_touch"
+          rpc_path="/rest/v1/rpc/infrastructure_heartbeat_touch"
+          rpc_url="${SUPABASE_URL%/}${rpc_path}"
 
-          http_code="$(curl -fS -o /tmp/supabase-heartbeat-body.txt -w '%{http_code}' \
-            -X POST \
-            -H "apikey: ${SUPABASE_ANON_KEY}" \
-            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
-            -H "Content-Type: application/json" \
-            -H "Prefer: return=minimal" \
-            -d '{}' \
-            "${rpc_url}")" || {
-            echo "POST ${rpc_url} failed (curl -f; expected HTTP 204)."
+          max_attempts=3
+          attempt=1
+          sleep_secs=5
+
+          while [ "${attempt}" -le "${max_attempts}" ]; do
+            echo "Attempt ${attempt}/${max_attempts} — target host: ${host}"
+
+            set +e
+            http_code="$(curl -sS -o /tmp/supabase-heartbeat-body.txt -w '%{http_code}' \
+              -X POST \
+              -H "apikey: ${SUPABASE_ANON_KEY}" \
+              -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+              -H "Content-Type: application/json" \
+              -H "Prefer: return=minimal" \
+              -d '{}' \
+              "${rpc_url}")"
+            curl_exit=$?
+            set -e
+
+            if [ "${curl_exit}" -ne 0 ]; then
+              echo "Attempt ${attempt}: curl failed (exit ${curl_exit})"
+              if [ "${attempt}" -lt "${max_attempts}" ]; then
+                echo "Retrying in ${sleep_secs}s…"
+                sleep "${sleep_secs}"
+                sleep_secs=$((sleep_secs * 2))
+                attempt=$((attempt + 1))
+                continue
+              fi
+              exit 1
+            fi
+
+            echo "Attempt ${attempt}: POST ${host}${rpc_path} → HTTP ${http_code}"
+
+            if [ "${http_code}" = "204" ]; then
+              echo "Supabase heartbeat OK (RPC INSERT+DELETE reached the database)."
+              exit 0
+            fi
+
+            case "${http_code}" in
+              5*)
+                if [ "${attempt}" -lt "${max_attempts}" ]; then
+                  echo "HTTP ${http_code} (server error); retrying in ${sleep_secs}s…"
+                  head -c 500 /tmp/supabase-heartbeat-body.txt 2>/dev/null || true
+                  echo
+                  sleep "${sleep_secs}"
+                  sleep_secs=$((sleep_secs * 2))
+                  attempt=$((attempt + 1))
+                  continue
+                fi
+                ;;
+            esac
+
+            echo "Supabase heartbeat failed (expected HTTP 204, got ${http_code})."
+            head -c 500 /tmp/supabase-heartbeat-body.txt 2>/dev/null || true
+            echo
             exit 1
-          }
-
-          echo "POST ${rpc_url} → HTTP ${http_code}"
-          head -c 500 /tmp/supabase-heartbeat-body.txt 2>/dev/null || true
-          echo
-
-          if [ "${http_code}" != "204" ] && [ "${http_code}" != "200" ]; then
-            echo "Supabase heartbeat failed (expected HTTP 204 or 200)."
-            exit 1
-          fi
-
-          echo "Supabase heartbeat OK (RPC INSERT+DELETE reached the database)."
+          done
