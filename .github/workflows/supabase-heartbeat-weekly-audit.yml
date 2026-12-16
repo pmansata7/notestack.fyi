@@ -16,10 +16,17 @@ jobs:
       - name: Check heartbeat coverage (last 7 UTC days)
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           node <<'NODE'
           const { execFileSync } = require("child_process");
+
+          const repo = process.env.GITHUB_REPOSITORY;
+          if (!repo) {
+            console.error("GITHUB_REPOSITORY is required for gh run list");
+            process.exit(2);
+          }
 
           const runs = JSON.parse(
             execFileSync(
@@ -27,6 +34,8 @@ jobs:
               [
                 "run",
                 "list",
+                "-R",
+                repo,
                 "--workflow=supabase-heartbeat.yml",
                 "--json=createdAt,conclusion",
                 "--limit=50",
