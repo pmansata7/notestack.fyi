@@ -27,8 +27,8 @@ export function NoteStackMark({ className = '', size = 28, variant = 'light' }: 
               '--notestack-accent': '#2dd4bf',
             } as CSSProperties)
           : ({
-              '--notestack-bar': '#f4f4f5',
-              '--notestack-bar-stroke': '#e4e4e7',
+              '--notestack-bar': '#171614',
+              '--notestack-bar-stroke': 'transparent',
               '--notestack-accent': '#0f766e',
             } as CSSProperties)
       }

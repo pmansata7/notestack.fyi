@@ -1,91 +1,100 @@
 import { DownloadButton } from '../components/DownloadButton'
-import { MeetingNotepadPreview } from '../components/MeetingNotepadPreview'
 import { NoteStackMark } from '../components/NoteStackMark'
+import { HeroDemo } from '../components/home/HeroDemo'
+import { Reveal } from '../components/home/Reveal'
+import { WorkflowTabs } from '../components/home/WorkflowTabs'
 
-const ethos = [
-  {
-    title: 'No meeting bot',
-    description: 'Capture from your Mac while you stay in the room—nothing dials in on your behalf.',
-  },
-  {
-    title: 'Private by default',
-    description: 'Audio, transcripts, and AI runs stay on your machine. Share only when you choose.',
-  },
-  {
-    title: 'Works with your stack',
-    description: 'Zoom, Meet, Teams, or in-person—one notepad for every conversation.',
-  },
+const networkLog = [
+  { method: 'POST', target: '127.0.0.1:11434/api/generate', meta: 'gemma4 · 200' },
+  { method: 'WRITE', target: '~/…/NoteStack/recordings/0f3a.webm', meta: '2.1 MB' },
+  { method: 'POST', target: '127.0.0.1:11434/api/chat', meta: 'llama3.2 · 200' },
+  { method: 'WRITE', target: '~/…/NoteStack/notestack.db', meta: 'transcript' },
+  { method: 'POST', target: '127.0.0.1:11434/api/chat', meta: 'enhance · 200' },
+  { method: 'WRITE', target: '~/…/NoteStack/notestack.db', meta: 'notes, tasks' },
 ]
 
-const lifecycle = [
+const facts = [
   {
-    phase: 'Before',
-    title: 'Start prepared',
-    body: 'Calendar sync surfaces upcoming meetings. Brief pulls context from past local notes—who’s in the room and what you already agreed.',
-    items: ['Meeting brief from history', 'Template for 1:1s, sales, general', 'Prompt when a call starts'],
-  },
-  {
-    phase: 'During',
-    title: 'Listen, jot, enhance',
-    body: 'Write the bullets you care about. NoteStack transcribes locally and can merge your notes with the transcript—Granola-style, without sending audio upstream.',
-    items: ['Manual notes + live transcript', 'Enhance notes with local AI', 'Optional Live Assist pane'],
-  },
-  {
-    phase: 'After',
-    title: 'Admin, handled',
-    body: 'Summaries, tasks, and follow-ups are ready when you stop recording. Ask across meetings or export markdown—you own the files.',
-    items: ['Instant + full summaries', 'Task extraction', 'Ask across your library', 'Trash & restore'],
-  },
-]
-
-const capabilities = [
-  'Menu bar capture',
-  'Enhance your bullets with AI',
-  'Meeting templates',
-  'Search all transcripts',
-  'Delete audio, keep text',
-  'Ollama on localhost',
-]
-
-const integrations = [
-  {
-    name: 'Google Calendar',
-    category: 'Meetings',
-    description: 'Upcoming list, pre-meeting prompts, and brief context from past notes.',
-    status: 'Built in',
-  },
-  {
-    name: 'Slack',
-    category: 'Team',
-    description: 'Post summaries to a channel—or auto-post after you enhance notes.',
-    status: 'Desktop',
-  },
-  {
-    name: 'Notion',
-    category: 'Docs',
-    description: 'Export enhanced notes into a database you sort and filter.',
-    status: 'Desktop',
-  },
-  {
-    name: 'Zapier',
-    category: 'Automation',
-    description: 'HubSpot, Attio, Salesforce, Linear—anything in the Granola + Zapier catalog.',
-    status: 'Desktop',
-  },
-]
-
-const privacyPoints = [
-  {
-    title: 'Audio never uploads',
-    text: 'Recordings are written to disk on your Mac. NoteStack does not stream meetings to our servers.',
+    title: 'Audio stays on disk',
+    text: 'Recordings are written to your Mac and never streamed to us. Delete the audio and keep the text whenever you like.',
   },
   {
     title: 'Transcripts you own',
-    text: 'SQLite on device. Export, back up, or wipe whenever you want—no vendor retention policy.',
+    text: (
+      <>
+        Everything lives in a SQLite file under <code>~/Library/Application Support/NoteStack</code>. Back it
+        up, export it, or wipe it.
+      </>
+    ),
   },
   {
-    title: 'AI stays local',
-    text: 'Summaries and Ask use Ollama on your hardware. No cloud LLM API key required for core workflows.',
+    title: 'AI on localhost',
+    text: 'Transcription, summaries, and Ask run through Ollama on your hardware. No account, no API key, no vendor retention policy.',
+  },
+]
+
+const features = [
+  { title: 'Enhance notes', text: 'Your rough bullets plus the transcript, merged into clean notes.' },
+  { title: 'Ask across meetings', text: 'Chat with your whole meeting history, answered from local notes.' },
+  { title: 'Meeting briefs', text: 'Context from past conversations with the same people, before you join.' },
+  { title: 'Templates', text: '1:1s, sales calls, standups. Notes come out in the shape you need.' },
+  { title: 'Tasks & daily digest', text: 'Action items pulled out automatically, rolled up into one daily view.' },
+  { title: 'Live Assist', text: 'A floating pane with transcript, notes, and quick AI prompts mid-call.' },
+  { title: 'Dictation', text: 'Hold a key, talk, and the text lands on your clipboard.' },
+  { title: 'Search & restore', text: 'Full-text search over every transcript. Deleted meetings go to Trash first.' },
+  { title: 'Pick your model', text: 'Start light on an 8 GB Mac, step up to Mistral 7B when you have the RAM.' },
+]
+
+const connectors = [
+  { name: 'Google Calendar', mode: 'Read', text: 'Upcoming meetings, start prompts, and briefs.' },
+  { name: 'Slack', mode: 'Post', text: 'Send a summary to a channel when you choose, or after every enhance.' },
+  { name: 'Notion', mode: 'Export', text: 'Push enhanced notes into a database.' },
+  { name: 'Zapier', mode: 'Webhook', text: 'HubSpot, Attio, Salesforce, Linear, and the rest.' },
+]
+
+const comparison = [
+  { row: 'Where audio is processed', us: 'On your Mac', them: 'Vendor servers' },
+  { row: 'Who runs the AI', us: 'Ollama, on your hardware', them: 'A third-party LLM API' },
+  { row: 'Account required', us: 'No', them: 'Yes' },
+  { row: 'Bot joins your call', us: 'Never', them: 'Often' },
+  { row: 'Data retention', us: 'Whatever you decide', them: 'Vendor policy' },
+  { row: 'Price', us: 'Free during beta', them: 'Monthly per seat' },
+]
+
+const faqs = [
+  {
+    q: 'Do I need to install Ollama?',
+    a: (
+      <>
+        Yes. NoteStack talks to Ollama on <code>localhost:11434</code> for transcription and notes. The first-run
+        setup checks for it, links you to the installer, and pulls a model sized for your Mac.
+      </>
+    ),
+  },
+  {
+    q: 'Which models does it use?',
+    a: (
+      <>
+        Speech runs on <code>gemma4:e4b</code>. For notes, Llama 3.2 is a good default on 8 GB Macs; Mistral 7B
+        gives richer notes if you have 16 GB. You can switch any time in Settings.
+      </>
+    ),
+  },
+  {
+    q: 'Does a bot join my Zoom, Meet, or Teams call?',
+    a: 'No. NoteStack listens on your Mac, so there is nothing to invite and nothing for other attendees to see. It works the same for in-person meetings.',
+  },
+  {
+    q: 'Does anything ever leave my Mac?',
+    a: 'Only what you send. Connectors like Slack, Notion, and Zapier are off until you set them up, and they share the notes you choose, never raw audio.',
+  },
+  {
+    q: 'What does it cost?',
+    a: 'NoteStack is free while it’s in beta. There’s no account to create.',
+  },
+  {
+    q: 'What do I need to run it?',
+    a: 'macOS 13 or later. The build is universal, so it runs on both Apple Silicon and Intel Macs.',
   },
 ]
 
@@ -93,187 +102,62 @@ export function HomePage() {
   return (
     <>
       <HeroSection />
-      <EthosSection />
-      <LifecycleSection />
-      <IntegrationsSection />
-      <CapabilitiesSection />
       <PrivacySection />
+      <WorkflowSection />
+      <FeaturesSection />
+      <ConnectorsSection />
+      <CompareSection />
+      <FaqSection />
       <DownloadSection />
     </>
   )
 }
 
+function SectionKicker({ num, children }: { num: string; children: string }) {
+  return (
+    <p className="ns-kicker">
+      <span className="ns-kicker-num">{num}</span>
+      <span aria-hidden>—</span>
+      {children}
+    </p>
+  )
+}
+
 function HeroSection() {
   return (
-    <section className="ns-hero-shell">
-      <div className="ns-hero-inner">
-        <div className="ns-hero-grid pb-14 sm:pb-20">
-          <div className="max-w-xl">
-            <p className="ns-chip mb-5 inline-flex px-3 py-1">AI notepad · macOS · Local-first</p>
-            <h1 className="ns-display text-[2.65rem] sm:text-[3.1rem] lg:text-[3.5rem]">
-              Meeting notes without the cloud
-            </h1>
-            <p className="ns-section-lead mt-5 text-[1.0625rem] sm:text-[1.125rem]">
-              Granola-style flow—briefs, bullets, enhance, and ask—powered by{' '}
-              <strong className="font-semibold text-[var(--color-ns-text)]">Ollama on your Mac</strong>.
-              Your voice stays in the room.
-            </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-              <DownloadButton size="large" />
-              <a href="#how-it-works" className="ns-btn-secondary w-full sm:w-auto">
-                See the flow
-              </a>
-            </div>
-            <div className="ns-trust-row">
-              <span>No account</span>
-              <span aria-hidden>·</span>
-              <span>No cloud audio</span>
-              <span aria-hidden>·</span>
-              <span>macOS 13+</span>
-            </div>
-          </div>
-          <div className="ns-hero-preview">
-            <MeetingNotepadPreview />
-            <p className="mt-3 text-center text-xs text-[var(--color-ns-text-muted)]">
-              Illustrative UI — same enhance-notes pattern as the desktop app
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-  )
-}
+    <section className="ns-hero">
+      <div className="ns-container">
+        <p className="ns-kicker">AI meeting notes for Mac</p>
+        <h1 className="ns-display ns-hero-title mt-6">
+          Meeting notes that <em>never</em> leave your Mac.
+        </h1>
 
-function EthosSection() {
-  return (
-    <section className="border-b border-[var(--color-ns-border)] py-14 sm:py-16">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="mx-auto max-w-2xl text-center">
-          <p className="ns-kicker">Effortless notes, enhanced on device</p>
-          <h2 className="ns-section-heading mt-2">Back-to-back meetings, one private notepad</h2>
-        </div>
-        <ul className="mt-10 grid gap-4 md:grid-cols-3">
-          {ethos.map((item) => (
-            <li key={item.title} className="ns-card-subtle p-6">
-              <h3 className="text-lg font-semibold tracking-tight text-[var(--color-ns-text)]">
-                {item.title}
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--color-ns-text-secondary)]">
-                {item.description}
-              </p>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  )
-}
-
-function LifecycleSection() {
-  return (
-    <section
-      id="how-it-works"
-      className="scroll-mt-20 border-b border-[var(--color-ns-border)] bg-[var(--color-ns-bg-warm)] py-16 sm:py-20"
-    >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <p className="ns-kicker">Before · During · After</p>
-        <h2 className="ns-section-heading mt-2 max-w-xl">How NoteStack fits your day</h2>
-        <p className="ns-section-lead mt-3 max-w-2xl">
-          The same rhythm you expect from modern AI notepads—implemented so inference never leaves
-          your Mac.
-        </p>
-        <ol className="mt-12 grid gap-6 lg:grid-cols-3">
-          {lifecycle.map((block) => (
-            <li key={block.phase} className="ns-lifecycle-card">
-              <span className="ns-lifecycle-phase">{block.phase}</span>
-              <h3 className="mt-3 text-xl font-semibold text-[var(--color-ns-text)]">{block.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--color-ns-text-secondary)]">
-                {block.body}
-              </p>
-              <ul className="mt-4 space-y-2">
-                {block.items.map((item) => (
-                  <li
-                    key={item}
-                    className="flex gap-2 text-sm text-[var(--color-ns-text-secondary)] before:mt-2 before:h-1 before:w-1 before:shrink-0 before:rounded-full before:bg-[var(--color-ns-accent)] before:content-['']"
-                  >
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </section>
-  )
-}
-
-function IntegrationsSection() {
-  return (
-    <section
-      id="integrations"
-      className="scroll-mt-20 border-b border-[var(--color-ns-border)] py-16 sm:py-20"
-    >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="mx-auto max-w-2xl text-center">
-          <p className="ns-kicker">Connectors</p>
-          <h2 className="ns-section-heading mt-2">Share when you choose—not by default</h2>
-          <p className="ns-section-lead mx-auto">
-            Granola ships Slack, Notion, and calendar hooks. NoteStack keeps capture and AI local,
-            then pushes summaries only through connectors you configure on your Mac.
-          </p>
-        </div>
-        <ul className="mt-12 grid gap-4 sm:grid-cols-2">
-          {integrations.map((item) => (
-            <li key={item.name} className="ns-integration-card">
-              <div className="flex items-start justify-between gap-3">
-                <IntegrationHeading item={item} />
-                <span className="ns-integration-pill">{item.status}</span>
-              </div>
-              <p className="mt-3 text-sm leading-relaxed text-[var(--color-ns-text-secondary)]">
-                {item.description}
-              </p>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  )
-}
-
-function IntegrationHeading({ item }: { item: (typeof integrations)[number] }) {
-  return (
-    <div>
-      <p className="text-xs font-semibold text-[var(--color-ns-accent)]">{item.category}</p>
-      <h3 className="mt-0.5 text-lg font-semibold text-[var(--color-ns-text)]">{item.name}</h3>
-    </div>
-  )
-}
-
-function CapabilitiesSection() {
-  return (
-    <section id="features" className="scroll-mt-20 py-16 sm:py-20">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="grid gap-10 lg:grid-cols-[1fr_1.1fr] lg:items-start">
+        <div className="mt-10 grid gap-8 lg:mt-12 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end lg:gap-16">
           <div>
-            <p className="ns-kicker">Desktop parity</p>
-            <h2 className="ns-section-heading mt-2">Granola-style power, offline-friendly</h2>
-            <p className="ns-section-lead">
-              Templates, briefs, enhance-notes, Ask across meetings, and calendar prompts—built for
-              people who want AI notes without handing their audio to someone else’s GPU farm.
+            <p className="ns-section-lead mt-0">
+              NoteStack records, transcribes, and summarizes your meetings with Ollama running on your own
+              machine. No bot in the call. No audio in someone else’s cloud.
             </p>
+            <ul className="ns-hero-meta" aria-label="Highlights">
+              <li>No account</li>
+              <li>No meeting bot</li>
+              <li>Runs on Ollama</li>
+              <li>Free during beta</li>
+            </ul>
           </div>
-          <ul className="grid gap-2 sm:grid-cols-2">
-            {capabilities.map((cap) => (
-              <li
-                key={cap}
-                className="flex items-center gap-2 rounded-[var(--radius-ns)] border border-[var(--color-ns-border)] bg-[var(--color-ns-surface)] px-4 py-3 text-sm text-[var(--color-ns-text)]"
-              >
-                <CheckIcon />
-                {cap}
-              </li>
-            ))}
-          </ul>
+          <div className="flex flex-col gap-3 sm:flex-row lg:pb-1">
+            <DownloadButton size="large" />
+            <a href="#how-it-works" className="ns-btn-secondary">
+              See how it works
+              <span className="ns-arrow" aria-hidden>
+                ↓
+              </span>
+            </a>
+          </div>
+        </div>
+
+        <div className="ns-hero-stage">
+          <HeroDemo />
         </div>
       </div>
     </section>
@@ -282,63 +166,270 @@ function CapabilitiesSection() {
 
 function PrivacySection() {
   return (
-    <section className="border-y border-[var(--color-ns-border)] bg-[var(--color-ns-bg-elevated)] py-16 sm:py-20">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="mx-auto max-w-2xl text-center">
-          <p className="ns-kicker">Privacy</p>
-          <h2 className="ns-section-heading mt-2">Private by default—structurally, not just in copy</h2>
-          <p className="ns-section-lead mx-auto">
-            Cloud notepads are convenient until compliance asks where the recording went. NoteStack
-            keeps the loop on hardware you control.
-          </p>
+    <section id="privacy" className="ns-section ns-dark">
+      <div className="ns-container">
+        <div className="ns-privacy-grid">
+          <Reveal>
+            <SectionKicker num="01">Privacy</SectionKicker>
+            <h2 className="ns-section-heading mt-5">
+              Open the network tab. <em>It’s quiet.</em>
+            </h2>
+            <p className="ns-section-lead">
+              Cloud notepads are convenient right up until someone asks where the recording went. With NoteStack
+              the answer is short: it’s on your laptop. Every model call goes to localhost.
+            </p>
+          </Reveal>
+
+          <Reveal className="ns-log" delay={120}>
+            <div className="ns-log-head">
+              <span>Activity · last meeting</span>
+              <span>all local</span>
+            </div>
+            <ul className="ns-log-rows" aria-label="Example of NoteStack activity during a meeting">
+              {networkLog.map((row, i) => (
+                <li key={i} className="ns-log-row" style={{ transitionDelay: `${250 + i * 140}ms` }}>
+                  <span className="ns-log-method">{row.method}</span>
+                  <span>{row.target}</span>
+                  <span className="ns-log-dim">{row.meta}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="ns-log-foot">
+              <span>Meeting data sent to NoteStack servers</span>
+              <strong>0 B</strong>
+            </div>
+          </Reveal>
         </div>
-        <ul className="mt-12 grid gap-4 md:grid-cols-3">
-          {privacyPoints.map((point) => (
-            <li key={point.title} className="ns-card-subtle p-6">
-              <h3 className="font-semibold text-[var(--color-ns-text)]">{point.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--color-ns-text-secondary)]">
-                {point.text}
-              </p>
-            </li>
+
+        <div className="ns-facts">
+          {facts.map((fact, i) => (
+            <Reveal key={fact.title} className="ns-fact" delay={i * 100}>
+              <h3>{fact.title}</h3>
+              <p>{fact.text}</p>
+            </Reveal>
           ))}
-        </ul>
+        </div>
       </div>
     </section>
   )
 }
 
-function CheckIcon() {
+function WorkflowSection() {
   return (
-    <svg
-      className="h-4 w-4 shrink-0 text-[var(--color-ns-accent)]"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2.5}
-      aria-hidden
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-    </svg>
+    <section id="how-it-works" className="ns-section">
+      <div className="ns-container">
+        <Reveal className="ns-section-head">
+          <div>
+            <SectionKicker num="02">How it works</SectionKicker>
+            <h2 className="ns-section-heading mt-5">
+              Before, during, <em>and after</em> every call.
+            </h2>
+          </div>
+          <p className="ns-section-lead">
+            NoteStack handles the busywork around a meeting so you can pay attention to the people in it.
+          </p>
+        </Reveal>
+        <WorkflowTabs />
+      </div>
+    </section>
+  )
+}
+
+function FeaturesSection() {
+  return (
+    <section id="features" className="ns-section ns-rule-top">
+      <div className="ns-container">
+        <Reveal className="ns-section-head">
+          <div>
+            <SectionKicker num="03">Features</SectionKicker>
+            <h2 className="ns-section-heading mt-5">Everything else in the box.</h2>
+          </div>
+          <p className="ns-section-lead">
+            The tools you’d expect from a modern AI notepad, built so none of them need the internet.
+          </p>
+        </Reveal>
+        <Reveal as="ul" className="ns-index">
+          {features.map((f, i) => (
+            <li key={f.title} className="ns-index-item">
+              <span>{String(i + 1).padStart(2, '0')}</span>
+              <h3>{f.title}</h3>
+              <p>{f.text}</p>
+            </li>
+          ))}
+        </Reveal>
+      </div>
+    </section>
+  )
+}
+
+function ConnectorsSection() {
+  return (
+    <section id="integrations" className="ns-section ns-rule-top">
+      <div className="ns-container">
+        <Reveal className="ns-section-head">
+          <div>
+            <SectionKicker num="04">Connectors</SectionKicker>
+            <h2 className="ns-section-heading mt-5">
+              Share when you choose, <em>not by default.</em>
+            </h2>
+          </div>
+          <p className="ns-section-lead">
+            Capture and AI always happen on your Mac. Notes only go out through connectors you switch on.
+          </p>
+        </Reveal>
+
+        <Reveal className="ns-flow">
+          <div className="ns-flow-box ns-flow-local">
+            <div className="ns-flow-label">
+              <span>Your Mac</span>
+              <span>Always local</span>
+            </div>
+            <div className="ns-flow-steps">
+              <div className="ns-flow-step">
+                <span>01</span>
+                <strong>Record</strong>
+                <em>microphone → disk</em>
+              </div>
+              <div className="ns-flow-step">
+                <span>02</span>
+                <strong>Transcribe</strong>
+                <em>gemma4 via Ollama</em>
+              </div>
+              <div className="ns-flow-step">
+                <span>03</span>
+                <strong>Summarize & enhance</strong>
+                <em>your model choice</em>
+              </div>
+              <div className="ns-flow-step">
+                <span>04</span>
+                <strong>Store</strong>
+                <em>SQLite on device</em>
+              </div>
+            </div>
+            <p className="ns-flow-note">
+              <strong>Works with Wi-Fi off.</strong> Nothing here needs the internet.
+            </p>
+          </div>
+
+          <div className="ns-flow-arrow" aria-hidden>
+            <svg viewBox="0 0 72 12" fill="none">
+              <path d="M0 6h68" stroke="currentColor" strokeWidth="1.5" strokeDasharray="3 4" />
+              <path d="M64 1l6 5-6 5" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+          </div>
+
+          <div className="ns-flow-box ns-flow-optional">
+            <div className="ns-flow-label">
+              <span>Only if you connect</span>
+              <span>Off by default</span>
+            </div>
+            <div className="ns-connectors">
+              {connectors.map((c) => (
+                <div key={c.name} className="ns-connector">
+                  <strong>{c.name}</strong>
+                  <span>{c.mode}</span>
+                  <p>{c.text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </Reveal>
+      </div>
+    </section>
+  )
+}
+
+function CompareSection() {
+  return (
+    <section className="ns-section ns-rule-top">
+      <div className="ns-container">
+        <Reveal className="ns-section-head">
+          <div>
+            <SectionKicker num="05">Compare</SectionKicker>
+            <h2 className="ns-section-heading mt-5">Same convenience. Different address.</h2>
+          </div>
+          <p className="ns-section-lead">
+            How NoteStack stacks up against the typical cloud AI notepad.
+          </p>
+        </Reveal>
+        <Reveal className="ns-compare">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">
+                  <span className="sr-only">Question</span>
+                </th>
+                <th scope="col" className="ns-compare-us">
+                  NoteStack
+                </th>
+                <th scope="col">Typical cloud notepad</th>
+              </tr>
+            </thead>
+            <tbody>
+              {comparison.map((r) => (
+                <tr key={r.row}>
+                  <th scope="row">{r.row}</th>
+                  <td className="ns-compare-us">{r.us}</td>
+                  <td>{r.them}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Reveal>
+      </div>
+    </section>
+  )
+}
+
+function FaqSection() {
+  return (
+    <section id="faq" className="ns-section ns-rule-top">
+      <div className="ns-container ns-faq-grid">
+        <Reveal>
+          <SectionKicker num="06">FAQ</SectionKicker>
+          <h2 className="ns-section-heading mt-5">Questions, answered.</h2>
+          <p className="ns-section-lead">
+            Anything else? Our{' '}
+            <a href="/privacy" className="ns-text-link">
+              privacy policy
+            </a>{' '}
+            spells out exactly what the app and this site do with data.
+          </p>
+        </Reveal>
+        <Reveal className="ns-faq" delay={100}>
+          {faqs.map((f, i) => (
+            <details key={f.q} open={i === 0}>
+              <summary>
+                {f.q}
+                <span className="ns-faq-icon" aria-hidden />
+              </summary>
+              <p>{f.a}</p>
+            </details>
+          ))}
+        </Reveal>
+      </div>
+    </section>
   )
 }
 
 function DownloadSection() {
   return (
-    <section id="download" className="scroll-mt-20 pb-16 sm:pb-24">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="ns-cta-band">
-          <NoteStackMark size={40} className="mx-auto" variant="light" />
-          <h2 className="ns-section-heading mt-4">Download NoteStack for Mac</h2>
-          <p className="mx-auto mt-3 max-w-md text-[var(--color-ns-text-secondary)]">
-            Install once, pull an Ollama model, and keep every enhanced note on your machine.
+    <section id="download" className="pb-16 sm:pb-24">
+      <div className="ns-container">
+        <Reveal className="ns-cta">
+          <NoteStackMark size={384} variant="dark" className="ns-cta-mark" />
+          <p className="ns-kicker">Download</p>
+          <h2 className="ns-section-heading mt-5">
+            Your meetings are <em>nobody else’s</em> business.
+          </h2>
+          <p className="ns-section-lead">
+            Install NoteStack, pull a model, and your next meeting writes its own notes, on your Mac.
           </p>
-          <div className="mt-7 flex justify-center">
-            <DownloadButton size="large" />
+          <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <DownloadButton size="large" className="ns-btn-on-dark" />
           </div>
-          <p className="mt-5 text-xs text-[var(--color-ns-text-muted)]">
-            Universal build · Apple Silicon and Intel · Free while in beta
-          </p>
-        </div>
+          <p className="ns-cta-foot">macOS 13+ · Apple Silicon & Intel · Free during beta</p>
+        </Reveal>
       </div>
     </section>
   )
