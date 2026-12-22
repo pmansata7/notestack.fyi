@@ -1,61 +1,57 @@
 import { Link } from 'react-router-dom'
-import { NoteStackMark } from './NoteStackMark'
+import { NoteStackLogo } from './NoteStackLogo'
 
-type FooterLink =
-  | { label: string; href: string }
-  | { label: string; to: string }
+type FooterLink = { label: string; href: string } | { label: string; to: string }
 
-const footerLinks: FooterLink[] = [
-  { label: 'Product', href: '/#features' },
-  { label: 'How it works', href: '/#how-it-works' },
-  { label: 'Download', href: '/#download' },
-  { label: 'Privacy Policy', to: '/privacy' },
+const columns: { title: string; links: FooterLink[] }[] = [
+  {
+    title: 'Product',
+    links: [
+      { label: 'How it works', href: '/#how-it-works' },
+      { label: 'Features', href: '/#features' },
+      { label: 'Connectors', href: '/#integrations' },
+      { label: 'Download', href: '/#download' },
+    ],
+  },
+  {
+    title: 'Trust',
+    links: [
+      { label: 'Privacy', href: '/#privacy' },
+      { label: 'FAQ', href: '/#faq' },
+      { label: 'Privacy Policy', to: '/privacy' },
+    ],
+  },
 ]
+
+const YEAR = new Date().getFullYear()
 
 export function Footer() {
   return (
-    <footer className="border-t border-[var(--color-ns-border)] bg-[var(--color-ns-bg-elevated)]">
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-        <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex max-w-md items-start gap-3">
-            <NoteStackMark size={28} className="mt-0.5 shrink-0" variant="light" />
-            <div>
-              <p className="font-semibold text-[var(--color-ns-text)]">NoteStack</p>
-              <p className="mt-2 text-sm leading-relaxed text-[var(--color-ns-text-muted)]">
-                Private AI notepad for meetings—brief, capture, enhance, and ask with everything kept on
-                your Mac.
-              </p>
-            </div>
+    <footer className="ns-footer">
+      <div className="ns-container py-14">
+        <div className="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr]">
+          <div className="max-w-sm">
+            <NoteStackLogo height={26} />
+            <p className="mt-4 text-sm leading-relaxed text-[var(--color-ns-text-secondary)]">
+              The AI meeting notepad that keeps every recording, transcript, and summary on your Mac.
+            </p>
           </div>
-          <div className="flex flex-col gap-6 sm:flex-row sm:gap-16 lg:items-start">
-            <nav aria-label="Footer">
-              <p className="ns-kicker">Explore</p>
-              <ul className="mt-3 flex flex-col gap-2 text-sm">
-                {footerLinks.map((item) => (
+          {columns.map((col) => (
+            <nav key={col.title} aria-label={col.title}>
+              <p className="ns-kicker">{col.title}</p>
+              <ul className="mt-4 flex flex-col gap-2.5 text-sm">
+                {col.links.map((item) => (
                   <li key={item.label}>
-                    {'to' in item ? (
-                      <Link
-                        to={item.to}
-                        className="text-[var(--color-ns-text-secondary)] transition hover:text-[var(--color-ns-accent)]"
-                      >
-                        {item.label}
-                      </Link>
-                    ) : (
-                      <a
-                        href={item.href}
-                        className="text-[var(--color-ns-text-secondary)] transition hover:text-[var(--color-ns-accent)]"
-                      >
-                        {item.label}
-                      </a>
-                    )}
+                    {'to' in item ? <Link to={item.to}>{item.label}</Link> : <a href={item.href}>{item.label}</a>}
                   </li>
                 ))}
               </ul>
             </nav>
-            <div className="text-sm text-[var(--color-ns-text-muted)] sm:text-right">
-              <p>© {new Date().getFullYear()} NoteStack</p>
-            </div>
-          </div>
+          ))}
+        </div>
+        <div className="mt-12 flex flex-col gap-2 border-t border-[var(--color-ns-border)] pt-6 font-mono text-xs text-[var(--color-ns-text-muted)] sm:flex-row sm:justify-between">
+          <p>© {YEAR} NoteStack</p>
+          <p>Made for people who’d rather not upload their meetings.</p>
         </div>
       </div>
     </footer>
