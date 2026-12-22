@@ -1,7 +1,7 @@
 # Keeps the Supabase project active on the free tier (pauses after ~7 days without database activity).
-# Requires repository secrets (Settings → Secrets and variables → Actions):
-#   SUPABASE_URL          — e.g. https://YOUR_PROJECT_REF.supabase.co
-#   SUPABASE_ANON_KEY     — Supabase Dashboard → Project Settings → API → publishable or legacy anon key
+# Requires repository secrets (Settings -> Secrets and variables -> Actions):
+#   SUPABASE_URL          - e.g. https://YOUR_PROJECT_REF.supabase.co
+#   SUPABASE_ANON_KEY     - Supabase Dashboard -> Project Settings -> API -> publishable or legacy anon key
 
 name: Supabase heartbeat
 
@@ -10,6 +10,9 @@ on:
     - cron: "0 2 * * *" # daily at 02:00 UTC (backup if 14:00 UTC run is skipped)
     - cron: "0 14 * * *" # daily at 14:00 UTC
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   ping:
@@ -24,7 +27,7 @@ jobs:
 
           if [ -z "${SUPABASE_URL:-}" ] || [ -z "${SUPABASE_ANON_KEY:-}" ]; then
             echo "Missing required secrets: SUPABASE_URL and SUPABASE_ANON_KEY."
-            echo "Add them under GitHub → Settings → Secrets and variables → Actions."
+            echo "Add them under GitHub -> Settings -> Secrets and variables -> Actions."
             exit 1
           fi
 
@@ -42,7 +45,7 @@ jobs:
           sleep_secs=5
 
           while [ "${attempt}" -le "${max_attempts}" ]; do
-            echo "Attempt ${attempt}/${max_attempts} — target host: ${host}"
+            echo "Attempt ${attempt}/${max_attempts} - target host: ${host}"
 
             set +e
             http_code="$(curl -sS -o /tmp/supabase-heartbeat-body.txt -w '%{http_code}' \
@@ -59,7 +62,7 @@ jobs:
             if [ "${curl_exit}" -ne 0 ]; then
               echo "Attempt ${attempt}: curl failed (exit ${curl_exit})"
               if [ "${attempt}" -lt "${max_attempts}" ]; then
-                echo "Retrying in ${sleep_secs}s…"
+                echo "Retrying in ${sleep_secs}s..."
                 sleep "${sleep_secs}"
                 sleep_secs=$((sleep_secs * 2))
                 attempt=$((attempt + 1))
@@ -68,7 +71,7 @@ jobs:
               exit 1
             fi
 
-            echo "Attempt ${attempt}: POST ${host}${rpc_path} → HTTP ${http_code}"
+            echo "Attempt ${attempt}: POST ${host}${rpc_path} -> HTTP ${http_code}"
 
             if [ "${http_code}" = "204" ]; then
               echo "Supabase heartbeat OK (RPC INSERT+DELETE reached the database)."
@@ -78,7 +81,7 @@ jobs:
             case "${http_code}" in
               5*)
                 if [ "${attempt}" -lt "${max_attempts}" ]; then
-                  echo "HTTP ${http_code} (server error); retrying in ${sleep_secs}s…"
+                  echo "HTTP ${http_code} (server error); retrying in ${sleep_secs}s..."
                   head -c 500 /tmp/supabase-heartbeat-body.txt 2>/dev/null || true
                   echo
                   sleep "${sleep_secs}"
