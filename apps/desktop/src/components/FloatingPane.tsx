@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { runLiveSkill } from "../api";
+import { NoteStackMark } from "./NoteStackMark";
 import { LIVE_SKILLS } from "../types";
 import type { AppSettings } from "../types";
 
@@ -76,7 +77,8 @@ export function FloatingPane({
   return (
     <div className="floating-pane" role="dialog" aria-label="Live assist">
       <header className="floating-header">
-        <div>
+        <div className="floating-brand">
+          <NoteStackMark size={18} variant="light" />
           <strong>Live Assist</strong>
           <span className="rec-dot" aria-hidden />
           <span className="muted small">{formatElapsed(elapsedMs)}</span>

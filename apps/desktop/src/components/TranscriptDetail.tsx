@@ -8,7 +8,7 @@ import {
 } from "../api";
 import { FormattedTranscript } from "./FormattedTranscript";
 import { ShareMenu, runAutoShareIfConfigured } from "./ShareMenu";
-import { NoteStackMark } from "./NoteStackMark";
+import { NoteStackLogo } from "./NoteStackLogo";
 import { hasSpeakerLabels } from "../lib/transcriptText";
 import {
   MEETING_TEMPLATES,
@@ -91,7 +91,7 @@ export function TranscriptDetail({
   if (!transcript) {
     return (
       <div className="detail empty">
-        <NoteStackMark size={48} variant="light" />
+        <NoteStackLogo height={32} />
         <h2 className="gemini-greeting">Your notepad</h2>
         <p>Start a meeting note and type while you listen — transcript and AI enhancements stay on your Mac.</p>
       </div>

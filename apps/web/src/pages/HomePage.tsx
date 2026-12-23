@@ -1,4 +1,5 @@
 import { DownloadButton } from '../components/DownloadButton'
+import { NoteStackLogo } from '../components/NoteStackLogo'
 import { NoteStackMark } from '../components/NoteStackMark'
 import { HeroDemo } from '../components/home/HeroDemo'
 import { Reveal } from '../components/home/Reveal'
@@ -418,6 +419,7 @@ function DownloadSection() {
       <div className="ns-container">
         <Reveal className="ns-cta">
           <NoteStackMark size={384} variant="dark" className="ns-cta-mark" />
+          <NoteStackLogo height={32} variant="dark" className="ns-cta-logo" />
           <p className="ns-kicker">Download</p>
           <h2 className="ns-section-heading mt-5">
             Your meetings are <em>nobody else’s</em> business.

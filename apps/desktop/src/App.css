@@ -100,9 +100,8 @@ body {
   max-width: 10.5rem;
 }
 
-.brand-plus {
-  color: var(--accent);
-  font-weight: 600;
+.onboarding-topbar {
+  justify-content: center;
 }
 
 nav {
@@ -322,11 +321,6 @@ button.linkish:hover {
 
 .panel h1 {
   margin: 0 0 0.5rem;
-}
-
-.panel h1 .gradient {
-  color: var(--accent);
-  font-weight: 700;
 }
 
 .record-bar {
@@ -736,6 +730,21 @@ button:disabled {
   text-decoration: underline;
 }
 
+.onboarding-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.onboarding-heading {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
 .onboarding-lead {
   margin: 0;
   max-width: 36rem;
@@ -889,6 +898,13 @@ button:disabled {
   margin-bottom: 0.15rem;
 }
 
+.floating-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
 .floating-header strong {
   font-size: 0.95rem;
   font-weight: 500;
@@ -1035,6 +1051,11 @@ button.small {
   border-bottom: 1px solid var(--gemini-border);
   font-size: 0.88rem;
   color: var(--gemini-success-text);
+}
+
+.meeting-prompt-logo {
+  max-width: 9rem;
+  margin-bottom: 0.15rem;
 }
 
 .meeting-prompt {

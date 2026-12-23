@@ -1,5 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { conferenceLabel } from "../lib/conference";
+import { NoteStackLogo } from "./NoteStackLogo";
 import type { MeetingAlert } from "../types";
 
 interface Props {
@@ -23,6 +24,7 @@ export function MeetingPrompt({ alert, onTakeNotes, onDismiss }: Props) {
 
   return (
     <div className="meeting-prompt" role="dialog" aria-label="Meeting detected">
+      <NoteStackLogo height={22} className="meeting-prompt-logo" />
       <div className="meeting-prompt-body">
         <p className="meeting-prompt-kicker">{reasonLine(alert)}</p>
         <strong className="meeting-prompt-title">{alert.title}</strong>
