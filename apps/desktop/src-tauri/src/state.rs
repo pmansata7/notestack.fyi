@@ -58,6 +58,10 @@ pub struct AppSettings {
     pub zapier_webhook_url: String,
     #[serde(default)]
     pub zapier_auto_post_on_enhance: bool,
+    #[serde(default)]
+    pub custom_templates_json: String,
+    #[serde(default)]
+    pub custom_recipes_json: String,
 }
 
 impl Default for AppSettings {
@@ -86,6 +90,8 @@ impl Default for AppSettings {
             notion_auto_post_on_enhance: false,
             zapier_webhook_url: String::new(),
             zapier_auto_post_on_enhance: false,
+            custom_templates_json: "[]".to_string(),
+            custom_recipes_json: "[]".to_string(),
         }
     }
 }
@@ -114,6 +120,8 @@ impl AppSettings {
     pub const NOTION_AUTO_KEY: &'static str = "notion_auto_post_on_enhance";
     pub const ZAPIER_WEBHOOK_KEY: &'static str = "zapier_webhook_url";
     pub const ZAPIER_AUTO_KEY: &'static str = "zapier_auto_post_on_enhance";
+    pub const CUSTOM_TEMPLATES_KEY: &'static str = "custom_templates_json";
+    pub const CUSTOM_RECIPES_KEY: &'static str = "custom_recipes_json";
 
     pub fn load(db: &Database) -> Self {
         let mut s = AppSettings::default();
@@ -195,6 +203,16 @@ impl AppSettings {
         }
         if let Ok(Some(v)) = db.get_setting(Self::ZAPIER_AUTO_KEY) {
             s.zapier_auto_post_on_enhance = v == "true";
+        }
+        if let Ok(Some(v)) = db.get_setting(Self::CUSTOM_TEMPLATES_KEY) {
+            if !v.is_empty() {
+                s.custom_templates_json = v;
+            }
+        }
+        if let Ok(Some(v)) = db.get_setting(Self::CUSTOM_RECIPES_KEY) {
+            if !v.is_empty() {
+                s.custom_recipes_json = v;
+            }
         }
         s
     }
@@ -307,6 +325,8 @@ impl AppSettings {
                 "false"
             },
         )?;
+        db.set_setting(Self::CUSTOM_TEMPLATES_KEY, &self.custom_templates_json)?;
+        db.set_setting(Self::CUSTOM_RECIPES_KEY, &self.custom_recipes_json)?;
         Ok(())
     }
 }
@@ -317,7 +337,7 @@ const APP_DATA_DIR_NAME: &str = "NoteStack";
 const BOOTSTRAP_FILE: &str = "bootstrap.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct BootstrapConfig {
+pub struct BootstrapConfig {
     data_directory: Option<String>,
 }
 
@@ -396,4 +416,5 @@ fn dirs_data_local() -> Option<PathBuf> {
     None
 }
 
+#[allow(dead_code)]
 pub type SharedState = Mutex<AppState>;

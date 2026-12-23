@@ -1,10 +1,13 @@
+import { save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import {
   autoShareMeetingNote,
   buildMeetingExportMarkdown,
+  saveMarkdownFile,
   shareMeetingNote,
 } from "../api";
 import { formatInvokeError } from "../lib/errors";
+import { isTauriDesktop } from "../lib/platform";
 import { normalizeSettings } from "../lib/settings";
 import type { AppSettings, ShareChannel, Transcript } from "../types";
 
@@ -17,8 +20,8 @@ interface Props {
 
 const CHANNELS: { id: ShareChannel; label: string; hint: string }[] = [
   { id: "slack", label: "Slack", hint: "Post summary to channel" },
-  { id: "notion", label: "Notion", hint: "New database page" },
-  { id: "zapier", label: "Zapier", hint: "JSON to your Zap" },
+  { id: "notion", label: "Notion", hint: "Create database page" },
+  { id: "zapier", label: "Zapier", hint: "Send JSON to your Zap" },
 ];
 
 function channelReady(settings: AppSettings, id: ShareChannel): boolean {
@@ -31,6 +34,16 @@ function channelReady(settings: AppSettings, id: ShareChannel): boolean {
     );
   }
   return s.zapier_webhook_url.trim().length > 0;
+}
+
+function safeFileName(title: string): string {
+  return (
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 48) || "meeting-notes"
+  );
 }
 
 export function ShareMenu({ transcript, settings, onMessage, disabled }: Props) {
@@ -67,7 +80,40 @@ export function ShareMenu({ transcript, settings, onMessage, disabled }: Props) 
     try {
       const md = await buildMeetingExportMarkdown(transcript.id);
       await navigator.clipboard.writeText(md);
-      onMessage("Copied markdown to clipboard.");
+      onMessage("Copied full Markdown to clipboard.");
+      setOpen(false);
+    } catch (e) {
+      onMessage(formatInvokeError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportMarkdownFile = async () => {
+    setBusy(true);
+    onMessage(null);
+    try {
+      const md = await buildMeetingExportMarkdown(transcript.id);
+      if (isTauriDesktop()) {
+        const chosen = await save({
+          title: "Export meeting notes as Markdown",
+          defaultPath: `${safeFileName(transcript.title)}.md`,
+          filters: [{ name: "Markdown", extensions: ["md"] }],
+        });
+        if (chosen) {
+          await saveMarkdownFile(chosen, md);
+          onMessage(`Exported to ${chosen}`);
+        }
+      } else {
+        const blob = new Blob([md], { type: "text/markdown" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${safeFileName(transcript.title)}.md`;
+        a.click();
+        URL.revokeObjectURL(url);
+        onMessage("Downloaded Markdown file.");
+      }
       setOpen(false);
     } catch (e) {
       onMessage(formatInvokeError(e));
@@ -80,17 +126,45 @@ export function ShareMenu({ transcript, settings, onMessage, disabled }: Props) 
     <div className="share-menu" ref={rootRef}>
       <button
         type="button"
-        className="secondary share-trigger"
+        className="secondary sm"
         disabled={disabled || busy}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="menu"
       >
-        Share
+        Share ▾
       </button>
       {open && (
         <div className="share-popover" role="menu">
-          <p className="share-popover-title">Destinations</p>
+          <p className="share-popover-title">Export locally</p>
+          <button
+            type="button"
+            role="menuitem"
+            className="share-item"
+            disabled={busy}
+            onClick={() => void copyMarkdown()}
+          >
+            <span>
+              <strong>Copy Markdown</strong>
+              <span className="muted small">Ready for docs, email, or Linear</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="share-item"
+            disabled={busy}
+            onClick={() => void exportMarkdownFile()}
+          >
+            <span>
+              <strong>Save .md file…</strong>
+              <span className="muted small">Write directly to disk</span>
+            </span>
+          </button>
+
+          <p className="share-popover-title" style={{ marginTop: "0.45rem" }}>
+            Connectors
+          </p>
           {CHANNELS.map((ch) => {
             const ready = channelReady(settings, ch.id);
             return (
@@ -106,22 +180,10 @@ export function ShareMenu({ transcript, settings, onMessage, disabled }: Props) 
                   <strong>{ch.label}</strong>
                   <span className="muted small">{ch.hint}</span>
                 </span>
-                {!ready && <span className="share-badge">Set up in Connectors</span>}
+                {!ready && <span className="share-badge">Connect</span>}
               </button>
             );
           })}
-          <button
-            type="button"
-            role="menuitem"
-            className="share-item"
-            disabled={busy}
-            onClick={() => void copyMarkdown()}
-          >
-            <span>
-              <strong>Copy markdown</strong>
-              <span className="muted small">Full note for email or docs</span>
-            </span>
-          </button>
         </div>
       )}
     </div>

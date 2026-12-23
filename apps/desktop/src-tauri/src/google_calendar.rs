@@ -45,7 +45,7 @@ pub struct GoogleCalendarStatus {
 }
 
 #[derive(Debug, Deserialize)]
-struct TokenResponse {
+pub struct TokenResponse {
     access_token: String,
     refresh_token: Option<String>,
     expires_in: Option<i64>,
@@ -231,7 +231,7 @@ pub fn run_oauth_flow(
     open_url(&auth_url).map_err(GoogleCalendarError::msg)?;
     let code = wait_for_auth_code()?;
     let client = reqwest::blocking::Client::new();
-    client
+    let token = client
         .post("https://oauth2.googleapis.com/token")
         .form(&[
             ("client_id", client_id.as_str()),
@@ -243,7 +243,8 @@ pub fn run_oauth_flow(
         .send()?
         .error_for_status()
         .map_err(|e| GoogleCalendarError::msg(format!("Token exchange failed: {}", e)))?
-        .json::<TokenResponse>()
+        .json::<TokenResponse>()?;
+    Ok(token)
 }
 
 pub fn finalize_connection(
@@ -437,6 +438,7 @@ pub fn sync_events(db: &Database, client_id: &str) -> Result<Vec<CalendarEvent>,
 
     let mut out = Vec::new();
     for item in list.items.unwrap_or_default() {
+        let meeting_url = pick_meeting_url(&item);
         let id = item.id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let title = item
             .summary
@@ -447,7 +449,6 @@ pub fn sync_events(db: &Database, client_id: &str) -> Result<Vec<CalendarEvent>,
             _ => continue,
         };
         let starts_at = event_start_iso(start).unwrap_or_else(|| now.to_rfc3339());
-        let meeting_url = pick_meeting_url(&item);
         let conference_type = meeting_url
             .as_deref()
             .and_then(classify_meeting_url)

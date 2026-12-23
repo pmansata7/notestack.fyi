@@ -1,18 +1,26 @@
-import { NoteStackMark } from "./NoteStackMark";
-import type { Transcript } from "../types";
+import type { Folder, Transcript } from "../types";
 
 interface Props {
   items: Transcript[];
+  folders: Folder[];
   selectedId: string | null;
+  recordingId: string | null;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
-  search: string;
-  onSearchChange: (q: string) => void;
 }
 
 function formatWhen(iso: string) {
   try {
-    return new Date(iso).toLocaleString();
+    const d = new Date(iso);
+    const now = new Date();
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    if (sameDay) {
+      return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    }
+    return d.toLocaleDateString([], { month: "short", day: "numeric" });
   } catch {
     return iso;
   }
@@ -28,53 +36,73 @@ function formatDuration(ms: number | null) {
 
 export function TranscriptList({
   items,
+  folders,
   selectedId,
+  recordingId,
   onSelect,
   onDelete,
-  search,
-  onSearchChange,
 }: Props) {
+  const folderById = new Map(folders.map((f) => [f.id, f]));
+
+  if (items.length === 0) {
+    return (
+      <div className="sidebar-empty">
+        <p className="empty-title">No notes here yet</p>
+        <p className="muted small" style={{ margin: 0 }}>
+          Start recording or create a blank note above.
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <>
-      <label className="search-box">
-        Search meetings
-        <input
-          value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Titles, transcripts, notes…"
-        />
-      </label>
-      {items.length === 0 ? (
-        <div className="empty sidebar-empty">
-          <NoteStackMark size={32} variant="light" />
-          <p className="empty-title">No recordings yet</p>
-          <p className="muted small">
-            Start a session with the button above to capture audio and notes locally.
-          </p>
-        </div>
-      ) : (
-        <ul className="transcript-list">
-          {items.map((t) => (
-            <li key={t.id} className={t.id === selectedId ? "selected" : ""}>
-              <button type="button" className="list-item" onClick={() => onSelect(t.id)}>
-                <span className="title">{t.title}</span>
-                <span className="meta">
-                  {formatWhen(t.created_at)}
-                  {t.duration_ms ? ` · ${formatDuration(t.duration_ms)}` : ""}
+    <ul className="transcript-list">
+      {items.map((t) => {
+        const folder = t.folder_id ? folderById.get(t.folder_id) : null;
+        const isRec = t.id === recordingId;
+        const isEnhanced = t.ai_additions.trim().length > 0;
+        return (
+          <li key={t.id} className={t.id === selectedId ? "selected" : ""}>
+            <button
+              type="button"
+              className="list-item"
+              onClick={() => onSelect(t.id)}
+            >
+              <span className="title">
+                {isRec ? "● " : ""}
+                {t.title}
+              </span>
+              <span className="meta">
+                <span>{formatWhen(t.created_at)}</span>
+                {t.duration_ms ? <span>· {formatDuration(t.duration_ms)}</span> : null}
+              </span>
+              {(isEnhanced || folder) && (
+                <span className="list-item-badges">
+                  {isEnhanced && <span className="mini-tag enhanced">Enhanced</span>}
+                  {folder && (
+                    <span className="mini-tag">
+                      <span
+                        className="folder-dot"
+                        style={{ background: folder.color, width: "0.38rem", height: "0.38rem" }}
+                      />
+                      {folder.name}
+                    </span>
+                  )}
                 </span>
-              </button>
-              <button
-                type="button"
-                className="icon danger"
-                title="Move to trash"
-                onClick={() => onDelete(t.id)}
-              >
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
+              )}
+            </button>
+            <button
+              type="button"
+              className="icon danger"
+              title="Move to trash"
+              aria-label={`Move ${t.title} to trash`}
+              onClick={() => onDelete(t.id)}
+            >
+              ×
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

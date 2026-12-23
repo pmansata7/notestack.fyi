@@ -74,6 +74,8 @@ export interface WavCaptureHandle {
     rms: number;
   };
   sampleCount(): number;
+  currentLevel(): number;
+  setPaused(paused: boolean): void;
   stop(): void;
 }
 
@@ -81,17 +83,34 @@ export async function createWavCapture(
   stream: MediaStream,
 ): Promise<WavCaptureHandle> {
   const audioContext = new AudioContext();
+  if (audioContext.state === "suspended") {
+    await audioContext.resume();
+  }
   const source = audioContext.createMediaStreamSource(stream);
   const inputRate = audioContext.sampleRate;
   const processor = audioContext.createScriptProcessor(4096, 1, 1);
+  // Route through a zero-gain node so WebKit processes frames without echoing mic audio.
+  const silentGain = audioContext.createGain();
+  silentGain.gain.value = 0;
+
   const chunks: Float32Array[] = [];
+  let paused = false;
+  let lastRms = 0;
 
   processor.onaudioprocess = (event) => {
-    chunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+    const input = event.inputBuffer.getChannelData(0);
+    if (paused) {
+      lastRms = 0;
+      return;
+    }
+    const copy = new Float32Array(input);
+    chunks.push(copy);
+    lastRms = pcmRms(copy);
   };
 
   source.connect(processor);
-  processor.connect(audioContext.destination);
+  processor.connect(silentGain);
+  silentGain.connect(audioContext.destination);
 
   const mergedSamples = (): Float32Array => {
     const total = chunks.reduce((n, c) => n + c.length, 0);
@@ -122,8 +141,16 @@ export async function createWavCapture(
     sampleCount() {
       return mergedSamples().length;
     },
+    currentLevel() {
+      return Math.min(1, lastRms * 5.5);
+    },
+    setPaused(next: boolean) {
+      paused = next;
+      if (paused) lastRms = 0;
+    },
     stop() {
       processor.disconnect();
+      silentGain.disconnect();
       source.disconnect();
       void audioContext.close();
     },

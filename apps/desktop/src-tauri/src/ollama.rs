@@ -290,48 +290,117 @@ impl OllamaClient {
         transcript: &str,
         manual_notes: &str,
         template_label: &str,
+        template_sections: Option<&str>,
     ) -> Result<String, OllamaError> {
+        let sections_hint = match template_sections {
+            Some(s) if !s.trim().is_empty() => format!(
+                "Organize the output using these sections:\n{}\n",
+                s.trim()
+            ),
+            _ => "Organize the output with concise markdown headings such as ## Summary, ## Key Decisions, ## Discussion Highlights, and ## Action Items.\n".to_string(),
+        };
         let prompt = format!(
             "You enhance meeting notes for a {template} meeting.\n\
-            The user wrote rough notes during the call (preserve their meaning; do not contradict them).\n\
-            Merge context from the full transcript and return ONLY the AI-added sections in markdown.\n\
-            Do not repeat the user's bullets verbatim — expand, structure, and fill gaps.\n\n\
+            The user wrote rough bullets during the call. Preserve their intent and facts; never contradict them.\n\
+            Merge context from the full transcript to expand shorthand bullets, capture concrete decisions, and list clear next steps.\n\
+            {sections_hint}\
+            Return ONLY clean, scannable markdown (no preamble or meta commentary).\n\n\
             User notes during meeting:\n{manual}\n\n\
             Full transcript:\n{transcript}\n",
             template = template_label,
+            sections_hint = sections_hint,
             manual = if manual_notes.trim().is_empty() {
                 "(none — infer from transcript only)"
             } else {
                 manual_notes
             },
-            transcript = transcript
+            transcript = if transcript.trim().is_empty() {
+                "(no transcript — expand and structure the user's rough notes)"
+            } else {
+                transcript
+            }
         );
         self.generate(model, &prompt)
     }
 
     pub fn extract_tasks_json(&self, model: &str, notes: &str) -> Result<String, OllamaError> {
         let prompt = format!(
-            "Extract action items as a JSON array of objects with keys: title, assignee (or null), done (boolean false).\n\
-            Return ONLY valid JSON, no markdown.\n\nNotes:\n{}\n",
+            "Extract action items as a JSON array of objects with keys: title (string), assignee (string or null), done (boolean false).\n\
+            If there are no action items, return [].\n\
+            Return ONLY valid JSON, no markdown fences or extra text.\n\nNotes:\n{}\n",
             notes
+        );
+        let raw = self.generate(model, &prompt)?;
+        Ok(sanitize_tasks_json(&raw))
+    }
+
+    pub fn run_recipe(
+        &self,
+        model: &str,
+        recipe_prompt: &str,
+        title: &str,
+        attendees: &str,
+        notes: &str,
+        transcript: &str,
+    ) -> Result<String, OllamaError> {
+        let prompt = format!(
+            "You are NoteStack, a concise local meeting assistant.\n\
+            Follow the recipe instruction below using ONLY the meeting context provided.\n\
+            Output clean markdown with no unnecessary preamble.\n\n\
+            Recipe instruction:\n{recipe}\n\n\
+            Meeting: {title}\n\
+            Attendees: {attendees}\n\n\
+            Notes:\n{notes}\n\n\
+            Transcript:\n{transcript}\n",
+            recipe = recipe_prompt,
+            title = title,
+            attendees = if attendees.trim().is_empty() { "(not listed)" } else { attendees },
+            notes = if notes.trim().is_empty() { "(none)" } else { notes },
+            transcript = transcript.chars().take(12_000).collect::<String>(),
         );
         self.generate(model, &prompt)
     }
 
+    pub fn chat_with_context(
+        &self,
+        model: &str,
+        scope_label: &str,
+        context: &str,
+        history: &[(String, String)],
+        question: &str,
+    ) -> Result<String, OllamaError> {
+        let mut convo = String::new();
+        for (role, text) in history.iter().rev().take(8).rev() {
+            convo.push_str(&format!("{}: {}\n", role, text));
+        }
+        let prompt = format!(
+            "You are NoteStack, answering questions grounded strictly in the user's local {scope}.\n\
+            Cite specific meeting titles or dates when relevant. If the answer is not in the notes, say so clearly.\n\
+            Keep answers concise, scannable, and direct.\n\n\
+            Context:\n{context}\n\n\
+            {history_block}\
+            User: {question}\n\
+            Assistant:",
+            scope = scope_label,
+            context = context,
+            history_block = if convo.is_empty() {
+                String::new()
+            } else {
+                format!("Recent conversation:\n{}\n", convo)
+            },
+            question = question
+        );
+        self.generate(model, &prompt)
+    }
+
+    #[allow(dead_code)]
     pub fn ask_across_meetings(
         &self,
         model: &str,
         question: &str,
         context: &str,
     ) -> Result<String, OllamaError> {
-        let prompt = format!(
-            "You answer questions using the user's local meeting history below. If unsure, say so.\n\n\
-            Meeting history:\n{context}\n\n\
-            Question: {question}\n",
-            context = context,
-            question = question
-        );
-        self.generate(model, &prompt)
+        self.chat_with_context(model, "meeting history", context, &[], question)
     }
 
     pub fn daily_digest(&self, model: &str, context: &str) -> Result<String, OllamaError> {
@@ -576,6 +645,7 @@ fn ollama_app_bundle_path() -> Option<PathBuf> {
     None
 }
 
+#[allow(dead_code)]
 fn brew_binary_path() -> Option<PathBuf> {
     if let Ok(path) = which_command("brew") {
         return Some(path);
@@ -590,7 +660,9 @@ fn brew_binary_path() -> Option<PathBuf> {
 }
 
 /// macOS GUI apps often launch with a minimal PATH; Homebrew lives outside it.
+#[allow(dead_code)]
 fn command_with_extended_path(program: &Path) -> Command {
+    #[allow(unused_mut)]
     let mut cmd = Command::new(program);
     #[cfg(target_os = "macos")]
     {
@@ -681,11 +753,88 @@ pub fn install_ollama() -> Result<String, String> {
     }
 }
 
+pub fn start_ollama() -> Result<String, String> {
+    if !is_ollama_installed() {
+        return Err("Ollama is not installed yet.".into());
+    }
+    launch_ollama_app();
+    #[cfg(not(target_os = "macos"))]
+    {
+        if let Some(bin) = ollama_binary_path() {
+            let _ = Command::new(bin)
+                .arg("serve")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+        }
+    }
+    Ok("Started Ollama in the background.".into())
+}
+
 fn launch_ollama_app() {
     #[cfg(target_os = "macos")]
     {
-        let _ = Command::new("open").args(["-a", "Ollama"]).spawn();
+        if ollama_app_bundle_path().is_some() {
+            let _ = Command::new("open").args(["-a", "Ollama"]).spawn();
+        } else if let Some(bin) = ollama_binary_path() {
+            let _ = command_with_extended_path(&bin)
+                .arg("serve")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+        }
     }
+}
+
+pub fn sanitize_tasks_json(raw: &str) -> String {
+    let trimmed = raw.trim();
+    // Strip markdown code fences if present
+    let unfenced = if let Some(start) = trimmed.find('[') {
+        if let Some(end) = trimmed.rfind(']') {
+            if end >= start {
+                &trimmed[start..=end]
+            } else {
+                trimmed
+            }
+        } else {
+            trimmed
+        }
+    } else {
+        return "[]".to_string();
+    };
+
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(unfenced) else {
+        return "[]".to_string();
+    };
+    let Some(arr) = val.as_array() else {
+        return "[]".to_string();
+    };
+
+    let normalized: Vec<serde_json::Value> = arr
+        .iter()
+        .filter_map(|item| {
+            let title = item
+                .get("title")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())?;
+            let assignee = item
+                .get("assignee")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| serde_json::Value::String(s.to_string()))
+                .unwrap_or(serde_json::Value::Null);
+            let done = item.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
+            Some(serde_json::json!({
+                "title": title,
+                "assignee": assignee,
+                "done": done,
+            }))
+        })
+        .collect();
+
+    serde_json::to_string(&normalized).unwrap_or_else(|_| "[]".to_string())
 }
 
 fn which_command(name: &str) -> Result<PathBuf, ()> {
@@ -731,7 +880,9 @@ fn parse_transcription_response(body: &str) -> Result<String, OllamaError> {
 
 #[cfg(test)]
 mod pull_message_tests {
-    use super::{display_model_name, friendly_pull_message, parse_pull_stream_line};
+    use super::{
+        display_model_name, friendly_pull_message, parse_pull_stream_line, sanitize_tasks_json,
+    };
 
     #[test]
     fn pull_error_line_returns_actionable_message() {
@@ -743,9 +894,13 @@ mod pull_message_tests {
     }
 
     #[test]
-    fn pull_progress_line_without_status_is_skipped() {
-        let parsed = parse_pull_stream_line(r#"{"completed":10,"total":100}"#).unwrap();
-        assert!(parsed.is_none());
+    fn pull_empty_line_is_skipped_and_progress_parses() {
+        assert!(parse_pull_stream_line(r#"{}"#).unwrap().is_none());
+        let parsed = parse_pull_stream_line(r#"{"completed":10,"total":100}"#)
+            .unwrap()
+            .expect("progress line");
+        assert_eq!(parsed.completed, Some(10));
+        assert_eq!(parsed.total, Some(100));
     }
 
     #[test]
@@ -774,5 +929,19 @@ mod pull_message_tests {
     #[test]
     fn strips_latest_suffix_for_display() {
         assert_eq!(display_model_name("llama3.2:latest"), "llama3.2");
+    }
+
+    #[test]
+    fn sanitizes_fenced_tasks_json() {
+        let raw = "Here are the items:\n```json\n[{\"title\":\"Send SOC 2\",\"assignee\":\"Maya\",\"done\":false}]\n```";
+        let clean = sanitize_tasks_json(raw);
+        let parsed: serde_json::Value = serde_json::from_str(&clean).unwrap();
+        assert_eq!(parsed.as_array().unwrap().len(), 1);
+        assert_eq!(parsed[0]["title"], "Send SOC 2");
+    }
+
+    #[test]
+    fn invalid_tasks_json_falls_back_to_empty_array() {
+        assert_eq!(sanitize_tasks_json("No tasks found."), "[]");
     }
 }

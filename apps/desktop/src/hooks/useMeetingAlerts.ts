@@ -45,6 +45,7 @@ export function useMeetingAlerts(
             reason: "started",
             conference_type: e.conference_type,
             meeting_url: e.meeting_url,
+            attendees: e.attendees,
           });
           return;
         }
@@ -65,6 +66,7 @@ export function useMeetingAlerts(
             reason: "upcoming",
             conference_type: e.conference_type,
             meeting_url: e.meeting_url,
+            attendees: e.attendees,
           });
           return;
         }

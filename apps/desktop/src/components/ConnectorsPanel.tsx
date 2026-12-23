@@ -13,15 +13,16 @@ interface Props {
 type ConnectorId = "calendar" | "slack" | "notion" | "zapier" | "crm";
 
 const CRM_HINTS = [
-  { id: "hubspot", label: "HubSpot", hint: "Route Zapier → HubSpot contact or deal" },
-  { id: "attio", label: "Attio", hint: "Map action items to Attio via Zapier" },
-  { id: "affinity", label: "Affinity", hint: "Sync summaries with Affinity notes" },
+  { id: "hubspot", label: "HubSpot", hint: "Route Zapier → HubSpot contact or deal note" },
+  { id: "attio", label: "Attio", hint: "Map action items and summaries to Attio records" },
+  { id: "linear", label: "Linear", hint: "Create follow-up issues from extracted tasks" },
 ];
 
 export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
   const [draft, setDraft] = useState(normalizeSettings(settings));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [messageKind, setMessageKind] = useState<"info" | "success" | "error">("info");
   const [active, setActive] = useState<ConnectorId>("slack");
 
   const calendar = useGoogleCalendar(settings, onSettingsChange);
@@ -38,7 +39,8 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
     setMessage(null);
     try {
       await persist(draft);
-      setMessage("Connectors saved.");
+      setMessageKind("success");
+      setMessage("Connectors saved locally.");
     } finally {
       setBusy(false);
     }
@@ -50,12 +52,14 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
     try {
       await persist(draft);
       await testIntegrationConnector(channel);
+      setMessageKind("success");
       setMessage(
         channel === "notion"
-          ? "Notion credentials saved — use Share on a note to verify."
-          : `Test message sent to ${channel}.`,
+          ? "Notion credentials saved — use Share on any note to export a page."
+          : `Test payload delivered to ${channel}.`,
       );
     } catch (e) {
+      setMessageKind("error");
       setMessage(formatInvokeError(e));
     } finally {
       setBusy(false);
@@ -73,8 +77,6 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
           draft.notion_integration_token.trim().length > 0 &&
           draft.notion_database_id.trim().length > 0
         );
-      case "zapier":
-        return draft.zapier_webhook_url.trim().length > 0;
       default:
         return draft.zapier_webhook_url.trim().length > 0;
     }
@@ -84,24 +86,29 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
     <div className="connectors-shell">
       <header className="connectors-head">
         <div>
-          <p className="connectors-kicker">Connectors</p>
-          <h2 className="connectors-title">Share when you&apos;re ready</h2>
-          <p className="muted connectors-lead">
-            Granola-style destinations—Slack, Notion, Zapier, and calendar sync. Credentials stay in
-            your local database; nothing leaves your Mac until you post.
+          <p className="ns-kicker">
+            <span className="ns-kicker-num">Connectors</span>
+            <span>—</span>
+            <span>Off by default</span>
+          </p>
+          <h2 className="ns-serif" style={{ margin: "0.3rem 0 0.25rem", fontSize: "2.1rem" }}>
+            Share when you choose, <em>not by default.</em>
+          </h2>
+          <p className="muted small" style={{ margin: 0 }}>
+            Credentials stay in your local SQLite database. Raw audio never leaves your Mac.
           </p>
         </div>
-        <button type="button" onClick={() => void saveDraft()} disabled={busy}>
+        <button type="button" className="accent sm" onClick={() => void saveDraft()} disabled={busy}>
           Save connectors
         </button>
       </header>
 
       <div className="connectors-layout">
-        <nav className="connectors-nav" aria-label="Integration list">
+        <nav className="connectors-nav" aria-label="Connector list">
           <ConnectorTab
             id="calendar"
             label="Google Calendar"
-            sub="Briefs & reminders"
+            sub="Briefs & prompts"
             active={active}
             connected={connectorConnected("calendar")}
             onSelect={setActive}
@@ -110,7 +117,7 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
           <ConnectorTab
             id="slack"
             label="Slack"
-            sub="Channels & team"
+            sub="Channel recaps"
             active={active}
             connected={connectorConnected("slack")}
             onSelect={setActive}
@@ -128,7 +135,7 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
           <ConnectorTab
             id="zapier"
             label="Zapier"
-            sub="8,000+ apps"
+            sub="Webhooks & CRMs"
             active={active}
             connected={connectorConnected("zapier")}
             onSelect={setActive}
@@ -136,8 +143,8 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
           />
           <ConnectorTab
             id="crm"
-            label="CRM via Zapier"
-            sub="HubSpot · Attio"
+            label="CRM & Linear"
+            sub="Via Zapier hook"
             active={active}
             connected={connectorConnected("crm")}
             onSelect={setActive}
@@ -148,23 +155,23 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
         <div className="connectors-detail panel">
           {active === "calendar" && (
             <>
-              <h3>Google Calendar</h3>
+              <h3 style={{ marginTop: 0 }}>Google Calendar</h3>
               <p className="muted small">
-                Upcoming meetings, pre-meeting prompts, and brief context—same rhythm as Granola,
-                with OAuth tokens stored on device.
+                Sync upcoming meetings for pre-call briefs and automatic note prompts. OAuth tokens stay on your Mac.
               </p>
-              <p className="muted small">
+              <p className="mono muted">
                 Status:{" "}
                 {calendar.status?.connected
                   ? `Connected${calendar.status.email ? ` as ${calendar.status.email}` : ""}`
                   : calendar.status?.client_id_configured
                     ? "Not connected"
-                    : "Add a Google OAuth client ID in Settings → capture"}
+                    : "Configure Google OAuth client ID in Settings first"}
               </p>
-              <div className="row">
+              <div className="row tight" style={{ marginTop: "0.75rem" }}>
                 {!calendar.status?.connected ? (
                   <button
                     type="button"
+                    className="accent sm"
                     disabled={busy || !calendar.status?.client_id_configured}
                     onClick={() => void calendar.connect()}
                   >
@@ -173,7 +180,7 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
                 ) : (
                   <button
                     type="button"
-                    className="secondary"
+                    className="secondary sm"
                     disabled={busy}
                     onClick={() => void calendar.disconnect()}
                   >
@@ -182,29 +189,25 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
                 )}
                 <button
                   type="button"
-                  className="secondary"
+                  className="secondary sm"
                   disabled={busy || !calendar.status?.connected}
                   onClick={async () => {
                     await calendar.syncNow();
+                    setMessageKind("success");
                     setMessage("Calendar synced.");
                   }}
                 >
                   Sync now
                 </button>
               </div>
-              <p className="muted small mono-wrap">
-                Client ID is configured under Settings. Redirect:{" "}
-                <code>http://127.0.0.1:14528/oauth2/callback</code>
-              </p>
             </>
           )}
 
           {active === "slack" && (
             <>
-              <h3>Slack incoming webhook</h3>
+              <h3 style={{ marginTop: 0 }}>Slack incoming webhook</h3>
               <p className="muted small">
-                Post summaries to a channel—manually from any note, or automatically after Enhance
-                notes (Granola auto-post style).
+                Post clean summaries to a channel manually from any note, or automatically after Enhance.
               </p>
               <label>
                 Webhook URL
@@ -229,11 +232,11 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
                     })
                   }
                 />
-                Auto-post after Enhance notes
+                Auto-post summary after Enhance notes
               </label>
               <button
                 type="button"
-                className="secondary"
+                className="secondary sm"
                 disabled={busy || !draft.slack_webhook_url.trim()}
                 onClick={() => void testConnector("slack")}
               >
@@ -244,10 +247,9 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
 
           {active === "notion" && (
             <>
-              <h3>Notion database</h3>
+              <h3 style={{ marginTop: 0 }}>Notion database</h3>
               <p className="muted small">
-                Save enhanced notes as pages in your workspace. Create an internal integration at
-                notion.so/my-integrations and share a database with it.
+                Export enhanced notes as pages in your Notion workspace. Create an internal integration and share your database with it.
               </p>
               <label>
                 Integration token
@@ -264,7 +266,7 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
                   placeholder="secret_…"
                 />
               </label>
-              <label>
+              <label style={{ marginTop: "0.7rem" }}>
                 Database ID
                 <input
                   value={draft.notion_database_id}
@@ -285,11 +287,11 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
                     })
                   }
                 />
-                Auto-save after Enhance notes
+                Auto-export after Enhance notes
               </label>
               <button
                 type="button"
-                className="secondary"
+                className="secondary sm"
                 disabled={
                   busy ||
                   !draft.notion_integration_token.trim() ||
@@ -304,10 +306,9 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
 
           {active === "zapier" && (
             <>
-              <h3>Zapier catch hook</h3>
+              <h3 style={{ marginTop: 0 }}>Zapier catch hook</h3>
               <p className="muted small">
-                Fire a JSON payload to any Zap—Slack, HubSpot, Salesforce, Linear, and the rest of
-                the Granola + Zapier catalog.
+                Send structured JSON (summary, tasks, markdown, transcript excerpt) to any Zapier workflow.
               </p>
               <label>
                 Webhook URL
@@ -336,7 +337,7 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
               </label>
               <button
                 type="button"
-                className="secondary"
+                className="secondary sm"
                 disabled={busy || !draft.zapier_webhook_url.trim()}
                 onClick={() => void testConnector("zapier")}
               >
@@ -347,29 +348,33 @@ export function ConnectorsPanel({ settings, onSettingsChange }: Props) {
 
           {active === "crm" && (
             <>
-              <h3>CRM &amp; revenue tools</h3>
+              <h3 style={{ marginTop: 0 }}>CRM &amp; issue trackers</h3>
               <p className="muted small">
-                Granola ships native HubSpot, Attio, and Affinity connectors. NoteStack routes the
-                same data through Zapier so nothing touches a vendor cloud until you wire the Zap.
+                Route enhanced notes and tasks into HubSpot, Attio, Salesforce, or Linear through your Zapier webhook so nothing touches third-party clouds until you wire it.
               </p>
-              <ul className="crm-routing-list">
+              <ul className="event-list">
                 {CRM_HINTS.map((row) => (
                   <li key={row.id}>
-                    <strong>{row.label}</strong>
-                    <span className="muted small">{row.hint}</span>
+                    <div>
+                      <strong style={{ display: "block", fontSize: "0.86rem" }}>{row.label}</strong>
+                      <span className="muted small">{row.hint}</span>
+                    </div>
                   </li>
                 ))}
               </ul>
-              <p className="muted small">
-                Tip: trigger on <code>event: meeting_notes_enhanced</code> in the JSON body—fields
-                include summary, tasks, markdown, and transcript excerpt.
+              <p className="mono muted" style={{ margin: 0 }}>
+                Trigger on event: meeting_notes_enhanced
               </p>
             </>
           )}
         </div>
       </div>
 
-      {message && <p className="status connectors-status">{message}</p>}
+      {message && (
+        <p className={`status status--${messageKind}`} style={{ marginTop: "0.85rem" }}>
+          {message}
+        </p>
+      )}
     </div>
   );
 }

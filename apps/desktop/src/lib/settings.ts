@@ -2,9 +2,16 @@ import {
   DEFAULT_SPEECH_MODEL,
   LEGACY_SPEECH_MODEL,
 } from "./modelRecommendations";
-import type { AppSettings, CalendarEvent } from "../types";
+import {
+  BUILT_IN_RECIPES,
+  MEETING_TEMPLATES,
+  type AppSettings,
+  type CalendarEvent,
+  type MeetingRecipe,
+  type MeetingTemplate,
+} from "../types";
 
-export function normalizeSettings(raw: AppSettings): AppSettings {
+export function normalizeSettings(raw: Partial<AppSettings>): AppSettings {
   return {
     ollama_base_url: raw.ollama_base_url || "http://localhost:11434",
     default_model: raw.default_model || "llama3.2",
@@ -33,6 +40,8 @@ export function normalizeSettings(raw: AppSettings): AppSettings {
     notion_auto_post_on_enhance: raw.notion_auto_post_on_enhance ?? false,
     zapier_webhook_url: raw.zapier_webhook_url ?? "",
     zapier_auto_post_on_enhance: raw.zapier_auto_post_on_enhance ?? false,
+    custom_templates_json: raw.custom_templates_json || "[]",
+    custom_recipes_json: raw.custom_recipes_json || "[]",
   };
 }
 
@@ -47,4 +56,48 @@ export function parseCalendarEvents(json: string): CalendarEvent[] {
 
 export function serializeCalendarEvents(events: CalendarEvent[]): string {
   return JSON.stringify(events);
+}
+
+export function parseCustomTemplates(json: string): MeetingTemplate[] {
+  try {
+    const parsed = JSON.parse(json) as MeetingTemplate[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((t) => t && typeof t.id === "string" && typeof t.label === "string")
+      .map((t) => ({
+        id: t.id,
+        label: t.label,
+        description: t.description || "",
+        sections: t.sections || "",
+        builtIn: false,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function allTemplates(settings: AppSettings): MeetingTemplate[] {
+  return [...MEETING_TEMPLATES, ...parseCustomTemplates(settings.custom_templates_json)];
+}
+
+export function parseCustomRecipes(json: string): MeetingRecipe[] {
+  try {
+    const parsed = JSON.parse(json) as MeetingRecipe[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((r) => r && typeof r.id === "string" && typeof r.label === "string")
+      .map((r) => ({
+        id: r.id,
+        label: r.label,
+        description: r.description || "",
+        prompt: r.prompt || "",
+        builtIn: false,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function allRecipes(settings: AppSettings): MeetingRecipe[] {
+  return [...BUILT_IN_RECIPES, ...parseCustomRecipes(settings.custom_recipes_json)];
 }

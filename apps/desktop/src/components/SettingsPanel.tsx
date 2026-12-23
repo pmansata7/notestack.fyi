@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   getDataDir,
   ollamaCheckConnection,
@@ -8,10 +8,10 @@ import {
   saveSettings,
   setStorageDirectory,
 } from "../api";
-import { MEETING_TEMPLATES } from "../types";
 import { formatInvokeError } from "../lib/errors";
-import { normalizeSettings } from "../lib/settings";
-import type { AppSettings } from "../types";
+import { isTauriDesktop } from "../lib/platform";
+import { allTemplates, normalizeSettings } from "../lib/settings";
+import type { AppSettings, OllamaModel } from "../types";
 
 interface Props {
   settings: AppSettings;
@@ -25,32 +25,39 @@ export function SettingsPanel({
   onRerunOnboarding,
 }: Props) {
   const [draft, setDraft] = useState(normalizeSettings(settings));
-  const [dataDir, setDataDir] = useState<string | null>(null);
+  const [dataDir, setDataDir] = useState<string>("");
+  const [installedModels, setInstalledModels] = useState<OllamaModel[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [messageKind, setMessageKind] = useState<"info" | "success" | "error">("info");
   const [busy, setBusy] = useState(false);
 
-  const loadDataDir = async () => {
-    const dir = await getDataDir();
-    setDataDir(dir);
-  };
+  const templates = useMemo(() => allTemplates(draft), [draft]);
+
+  useEffect(() => {
+    void getDataDir().then(setDataDir).catch(() => {});
+    void ollamaListModels(draft.ollama_base_url)
+      .then(setInstalledModels)
+      .catch(() => {});
+  }, [draft.ollama_base_url]);
 
   const chooseStorageFolder = async () => {
+    if (!isTauriDesktop()) return;
     const selected = await open({
       directory: true,
       multiple: false,
-      title: "Choose folder for transcripts and summaries",
+      title: "Choose folder for NoteStack data",
       defaultPath: dataDir || undefined,
     });
-    if (typeof selected !== "string" || !selected) {
-      return;
-    }
+    if (typeof selected !== "string" || !selected) return;
     setBusy(true);
     setMessage(null);
     try {
       const msg = await setStorageDirectory(selected);
       setDataDir(selected);
+      setMessageKind("success");
       setMessage(msg);
     } catch (e) {
+      setMessageKind("error");
       setMessage(formatInvokeError(e));
     } finally {
       setBusy(false);
@@ -59,11 +66,16 @@ export function SettingsPanel({
 
   const save = async () => {
     setBusy(true);
+    setMessage(null);
     try {
       const next = normalizeSettings(draft);
       await saveSettings(next);
       onSettingsChange(next);
+      setMessageKind("success");
       setMessage("Settings saved.");
+    } catch (e) {
+      setMessageKind("error");
+      setMessage(formatInvokeError(e));
     } finally {
       setBusy(false);
     }
@@ -75,12 +87,15 @@ export function SettingsPanel({
     try {
       const res = await ollamaCheckConnection(draft.ollama_base_url);
       if (!res.connected) {
+        setMessageKind("error");
         setMessage(res.message);
         return;
       }
-      const models = await ollamaListModels(draft.ollama_base_url);
+      const list = await ollamaListModels(draft.ollama_base_url);
+      setInstalledModels(list);
+      setMessageKind("success");
       setMessage(
-        `Connected. Models: ${models.map((m) => m.name).join(", ") || "(none)"}`,
+        `Connected. Local models: ${list.map((m) => m.name).join(", ") || "(none installed yet)"}`,
       );
     } finally {
       setBusy(false);
@@ -92,79 +107,108 @@ export function SettingsPanel({
   };
 
   return (
-    <div className="panel settings">
-      <h2>Settings</h2>
-      <h3>Local AI</h3>
-      <label>
-        Ollama API URL
-        <input
-          value={draft.ollama_base_url}
-          onChange={(e) =>
-            setDraft({ ...draft, ollama_base_url: e.target.value })
-          }
-        />
-      </label>
-      <label>
-        Default model
-        <input
-          value={draft.default_model}
-          onChange={(e) =>
-            setDraft({ ...draft, default_model: e.target.value })
-          }
-        />
-      </label>
-      <label>
-        Transcription model (Ollama)
-        <input
-          value={draft.transcription_model}
-          onChange={(e) =>
-            setDraft({ ...draft, transcription_model: e.target.value })
-          }
-          placeholder="gemma4:e4b"
-        />
-      </label>
-      <p className="muted small">
-        Powers live transcript (~10s) while recording and final transcription
-        when you stop. Use an audio-capable Ollama model (e.g. gemma4:e4b), not
-        whisper — that name is not in the Ollama library.
-      </p>
-      <button
-        type="button"
-        className="secondary"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          setMessage(null);
-          try {
-            const name = draft.transcription_model || "gemma4:e4b";
-            const msg = await ollamaPullModel(name, draft.ollama_base_url);
-            setMessage(msg || `Pulled ${name}`);
-          } catch (e) {
-            setMessage(e instanceof Error ? e.message : String(e));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        Pull speech model in Ollama
-      </button>
+    <div className="panel">
+      <div className="row between" style={{ alignItems: "flex-end" }}>
+        <div>
+          <p className="ns-kicker">
+            <span className="ns-kicker-num">Settings</span>
+            <span>—</span>
+            <span>Local-first preferences</span>
+          </p>
+          <h2>Preferences</h2>
+        </div>
+        <div className="row tight">
+          <button type="button" className="ghost sm" onClick={onRerunOnboarding}>
+            Run setup wizard
+          </button>
+          <button type="button" className="accent sm" onClick={() => void save()} disabled={busy}>
+            Save changes
+          </button>
+        </div>
+      </div>
 
-      <h3>Meeting capture (Granola / Fireflies parity)</h3>
+      {message && (
+        <p className={`status status--${messageKind}`} role="status">
+          {message}
+        </p>
+      )}
+
+      <h3>Local AI (Ollama)</h3>
+      <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+        <label>
+          Ollama API URL
+          <input
+            value={draft.ollama_base_url}
+            onChange={(e) =>
+              setDraft({ ...draft, ollama_base_url: e.target.value })
+            }
+          />
+        </label>
+        <div className="row" style={{ gap: "0.75rem" }}>
+          <label style={{ flex: 1 }}>
+            Notes &amp; Ask model
+            <input
+              list="ollama-installed-models"
+              value={draft.default_model}
+              onChange={(e) =>
+                setDraft({ ...draft, default_model: e.target.value })
+              }
+            />
+          </label>
+          <label style={{ flex: 1 }}>
+            Speech model (transcription)
+            <input
+              list="ollama-installed-models"
+              value={draft.transcription_model}
+              onChange={(e) =>
+                setDraft({ ...draft, transcription_model: e.target.value })
+              }
+              placeholder="gemma4:e4b"
+            />
+          </label>
+        </div>
+        <datalist id="ollama-installed-models">
+          {installedModels.map((m) => (
+            <option key={m.name} value={m.name} />
+          ))}
+        </datalist>
+        <div className="row tight">
+          <button type="button" className="secondary sm" onClick={() => void testOllama()} disabled={busy}>
+            Test connection
+          </button>
+          <button
+            type="button"
+            className="secondary sm"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setMessage(null);
+              try {
+                const name = draft.transcription_model || "gemma4:e4b";
+                const msg = await ollamaPullModel(name, draft.ollama_base_url);
+                setMessageKind("success");
+                setMessage(msg || `Pulled ${name}`);
+              } catch (e) {
+                setMessageKind("error");
+                setMessage(formatInvokeError(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Pull speech model
+          </button>
+        </div>
+      </div>
+
+      <h3>Meeting capture &amp; enhancement</h3>
       <label className="check">
         <input
           type="checkbox"
           checked={draft.auto_transcribe_on_stop}
           onChange={() => toggle("auto_transcribe_on_stop")}
         />
-        Transcribe with Ollama (live while recording + when you stop)
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={draft.auto_instant_summary}
-          onChange={() => toggle("auto_instant_summary")}
-        />
-        Instant summary when recording stops
+        Transcribe locally with Ollama (live chunks + final pass when stopped)
       </label>
       <label className="check">
         <input
@@ -172,7 +216,15 @@ export function SettingsPanel({
           checked={draft.auto_enhance_on_stop}
           onChange={() => toggle("auto_enhance_on_stop")}
         />
-        Auto-enhance notes when recording stops
+        Automatically enhance notes &amp; extract tasks when recording stops
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={draft.auto_instant_summary}
+          onChange={() => toggle("auto_instant_summary")}
+        />
+        Generate instant recap when recording stops
       </label>
       <label className="check">
         <input
@@ -180,7 +232,7 @@ export function SettingsPanel({
           checked={draft.delete_audio_after_transcribe}
           onChange={() => toggle("delete_audio_after_transcribe")}
         />
-        Delete audio after transcribe (text-only retention)
+        Delete raw audio after transcription (keep transcript &amp; notes only)
       </label>
       <label className="check">
         <input
@@ -188,7 +240,7 @@ export function SettingsPanel({
           checked={draft.identify_speakers}
           onChange={() => toggle("identify_speakers")}
         />
-        Label speakers in transcript (Speaker 1, Speaker 2, …)
+        Label speaker turns in transcript (Speaker 1, Speaker 2, …)
       </label>
       <label className="check">
         <input
@@ -196,9 +248,9 @@ export function SettingsPanel({
           checked={draft.floating_pane_visible}
           onChange={() => toggle("floating_pane_visible")}
         />
-        Show Live Assist floating pane while recording (off = Granola-style in main window)
+        Show floating Live Assist overlay during calls
       </label>
-      <label>
+      <label style={{ marginTop: "0.75rem", maxWidth: "24rem" }}>
         Default meeting template
         <select
           value={draft.default_template_id}
@@ -206,14 +258,17 @@ export function SettingsPanel({
             setDraft({ ...draft, default_template_id: e.target.value })
           }
         >
-          {MEETING_TEMPLATES.map((t) => (
-            <option key={t.id} value={t.id}>{t.label}</option>
+          {templates.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.label}
+            </option>
           ))}
         </select>
       </label>
-      <h3>Google Calendar</h3>
+
+      <h3>Calendar &amp; meeting detection</h3>
       <label>
-        Google OAuth client ID
+        Google OAuth client ID (Desktop)
         <input
           value={draft.google_oauth_client_id}
           onChange={(e) =>
@@ -222,10 +277,8 @@ export function SettingsPanel({
           placeholder="123456789.apps.googleusercontent.com"
         />
       </label>
-      <p className="muted small">
-        Create a Google Cloud OAuth client (Desktop). Authorized redirect URI:{" "}
-        <code>http://127.0.0.1:14528/oauth2/callback</code>. You can also set{" "}
-        <code>NOTESTACK_GOOGLE_CLIENT_ID</code> in the environment.
+      <p className="muted small" style={{ margin: "0.3rem 0 0.7rem" }}>
+        Authorized redirect URI: <code className="mono">http://127.0.0.1:14528/oauth2/callback</code>
       </p>
       <label className="check">
         <input
@@ -233,10 +286,10 @@ export function SettingsPanel({
           checked={draft.meeting_popup_enabled}
           onChange={() => toggle("meeting_popup_enabled")}
         />
-        Show meeting prompt when a call starts or Zoom / Teams / Meet is detected
+        Prompt to take notes when a calendar event starts or Zoom / Meet / Teams is active
       </label>
-      <label>
-        Calendar reminder (minutes before)
+      <label style={{ maxWidth: "16rem", marginTop: "0.5rem" }}>
+        Reminder lead time (minutes)
         <input
           type="number"
           min={0}
@@ -251,42 +304,30 @@ export function SettingsPanel({
         />
       </label>
 
-      <h3>Dictation (Fireflies Talk)</h3>
+      <h3>Voice dictation</h3>
       <label className="check">
         <input
           type="checkbox"
           checked={draft.dictation_enabled}
           onChange={() => toggle("dictation_enabled")}
         />
-        Enable hold-to-dictate (Fn on Mac, Ctrl+Win on Windows) — copies to clipboard
+        Enable hold-to-dictate (Fn on Mac / Ctrl+Win on Windows) — copies to clipboard
       </label>
-      <p className="muted small">
-        Dictation stays on-device; nothing is uploaded. Paste into any app after release.
-      </p>
 
-      <div className="row">
-        <button type="button" onClick={save} disabled={busy}>Save</button>
-        <button type="button" className="secondary" onClick={testOllama} disabled={busy}>
-          Test Ollama
-        </button>
-        <button type="button" className="ghost" onClick={onRerunOnboarding}>
-          Run setup wizard again
-        </button>
-      </div>
-      <h3>Storage</h3>
-      <p className="muted small">
-        Transcripts, summaries, and recordings are stored locally in the folder below.
-      </p>
-      <div className="row">
-        <button type="button" className="ghost" onClick={loadDataDir}>
-          Show data directory
-        </button>
-        <button type="button" className="secondary" onClick={chooseStorageFolder} disabled={busy}>
+      <h3>Storage on disk</h3>
+      <div className="storage-inline">
+        <span className="storage-inline-path" title={dataDir}>
+          {dataDir || "~/Library/Application Support/NoteStack"}
+        </span>
+        <button
+          type="button"
+          className="secondary sm"
+          onClick={() => void chooseStorageFolder()}
+          disabled={busy}
+        >
           Change folder…
         </button>
       </div>
-      {dataDir && <p className="muted mono">Data: {dataDir}</p>}
-      {message && <p className="status">{message}</p>}
     </div>
   );
 }

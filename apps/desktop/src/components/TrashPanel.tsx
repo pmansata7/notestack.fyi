@@ -19,44 +19,58 @@ export function TrashPanel({ onRestored }: Props) {
   }, [load]);
 
   return (
-    <div className="panel trash-panel">
-      <h2>Trash</h2>
-      <p className="muted">Restore or permanently delete notes (Granola-style).</p>
+    <div className="panel">
+      <p className="ns-kicker">
+        <span className="ns-kicker-num">Trash</span>
+        <span>—</span>
+        <span>Local recovery</span>
+      </p>
+      <h2>Recently deleted</h2>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Restore notes back to your library or delete them permanently from disk.
+      </p>
       {items.length === 0 ? (
-        <div className="empty-state">
+        <div className="sidebar-empty" style={{ padding: "2rem 1.25rem", marginTop: "1rem" }}>
           <p className="empty-title">Trash is empty</p>
-          <p className="muted small">Deleted recordings appear here until you restore or remove them.</p>
+          <p className="muted small" style={{ margin: 0 }}>
+            Deleted meetings land here first so nothing is lost by accident.
+          </p>
         </div>
       ) : (
-        <ul className="transcript-list trash-list">
+        <ul className="event-list">
           {items.map((t) => (
             <li key={t.id}>
-              <div className="list-item static">
-                <span className="title">{t.title}</span>
-                <span className="meta">Deleted {t.deleted_at}</span>
+              <div>
+                <strong style={{ fontSize: "0.88rem", display: "block" }}>{t.title}</strong>
+                <span className="mono muted">
+                  Deleted{" "}
+                  {t.deleted_at ? new Date(t.deleted_at).toLocaleString() : ""}
+                </span>
               </div>
-              <button
-                type="button"
-                className="secondary small"
-                onClick={async () => {
-                  await restoreTranscript(t.id);
-                  await load();
-                  onRestored();
-                }}
-              >
-                Restore
-              </button>
-              <button
-                type="button"
-                className="icon danger"
-                title="Delete forever"
-                onClick={async () => {
-                  await purgeTranscript(t.id);
-                  await load();
-                }}
-              >
-                ×
-              </button>
+              <div className="row tight">
+                <button
+                  type="button"
+                  className="secondary sm"
+                  onClick={async () => {
+                    await restoreTranscript(t.id);
+                    await load();
+                    onRestored();
+                  }}
+                >
+                  Restore
+                </button>
+                <button
+                  type="button"
+                  className="ghost sm"
+                  style={{ color: "var(--ns-rec)" }}
+                  onClick={async () => {
+                    await purgeTranscript(t.id);
+                    await load();
+                  }}
+                >
+                  Delete forever
+                </button>
+              </div>
             </li>
           ))}
         </ul>

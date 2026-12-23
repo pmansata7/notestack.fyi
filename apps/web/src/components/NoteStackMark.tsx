@@ -22,14 +22,14 @@ export function NoteStackMark({ className = '', size = 28, variant = 'light' }: 
       style={
         isDark
           ? ({
-              '--notestack-bar': '#faf8f3',
+              '--notestack-bar': '#f4f1ea',
               '--notestack-bar-stroke': 'transparent',
-              '--notestack-accent': '#2dd4bf',
+              '--notestack-accent': '#7fd8c3',
             } as CSSProperties)
           : ({
               '--notestack-bar': '#171614',
               '--notestack-bar-stroke': 'transparent',
-              '--notestack-accent': '#0f766e',
+              '--notestack-accent': '#0f5c4e',
             } as CSSProperties)
       }
     >

@@ -11,23 +11,32 @@ export function NoteStackLogo({
   height = 28,
   variant = "light",
 }: NoteStackLogoProps) {
-  const wordmarkColor = variant === "dark" ? "#faf8f3" : "#18181b";
-  const wordmarkSize = Math.round(height * 0.58);
+  const wordmarkColor = variant === "dark" ? "#f4f1ea" : "#171614";
+  const wordmarkSize = Math.round(height * 0.62);
 
   return (
     <span
-      className={`inline-flex max-w-full items-center gap-2.5 ${className}`}
+      className={`ns-logo ${className}`.trim()}
       role="img"
       aria-label="NoteStack"
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: Math.max(8, Math.round(height * 0.3)),
+        maxWidth: "100%",
+        userSelect: "none",
+      }}
     >
-      <NoteStackMark size={height} variant={variant} className="shrink-0" />
+      <NoteStackMark size={height} variant={variant} />
       <span
-        className="truncate font-bold tracking-[-0.04em]"
         style={{
           fontSize: wordmarkSize,
           lineHeight: 1,
+          fontWeight: 700,
+          letterSpacing: "-0.035em",
           color: wordmarkColor,
-          fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+          fontFamily: "var(--font-sans, 'Geist', ui-sans-serif, system-ui, sans-serif)",
+          whiteSpace: "nowrap",
         }}
       >
         NoteStack

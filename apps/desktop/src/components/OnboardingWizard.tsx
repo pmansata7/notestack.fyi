@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getDataDir,
   getHardwareHints,
@@ -10,34 +10,34 @@ import {
   ollamaIsInstalled,
   ollamaListModels,
   ollamaPullModel,
+  ollamaStart,
   ollamaTestModel,
   saveSettings,
   setStorageDirectory,
 } from "../api";
 import { formatInvokeError } from "../lib/errors";
 import {
+  DEFAULT_SPEECH_MODEL,
   formatDiskGb,
   modelsForHardware,
-  DEFAULT_SPEECH_MODEL,
   TEXT_MODEL_OPTIONS,
   type TextModelOption,
 } from "../lib/modelRecommendations";
-import { normalizeSettings } from "../lib/settings";
-import { NoteStackLogo } from "./NoteStackLogo";
+import { isTauriDesktop } from "../lib/platform";
+import { allTemplates, normalizeSettings } from "../lib/settings";
+import { createWavCapture, type WavCaptureHandle } from "../lib/wavCapture";
 import type {
   AppSettings,
   HardwareHints,
   OllamaModel,
   OllamaPullProgress,
 } from "../types";
+import { NoteStackLogo } from "./NoteStackLogo";
 
 const STEPS = [
-  "Welcome",
-  "Storage",
-  "Install Ollama",
-  "Connect",
-  "Download models",
-  "Test & finish",
+  { num: "01", label: "Welcome" },
+  { num: "02", label: "Local AI" },
+  { num: "03", label: "Ready" },
 ] as const;
 
 const DEFAULT_MODEL = "llama3.2";
@@ -59,43 +59,27 @@ function formatBytes(n: number): string {
 function pullStatusLabel(status: string): string {
   switch (status) {
     case "pulling manifest":
-      return "Fetching model info…";
+      return "Fetching model manifest…";
     case "downloading":
-      return "Downloading layers…";
+      return "Downloading weights…";
     case "verifying sha256 digest":
-      return "Verifying download…";
+      return "Verifying integrity…";
     case "writing manifest":
-      return "Saving model…";
+      return "Finalizing model…";
     case "success":
-      return "Download complete";
+      return "Ready on device";
     default:
       return status.replace(/_/g, " ");
   }
 }
 
-type StatusKind = "info" | "success" | "error";
-
-function displayModelName(name: string): string {
-  return name.replace(/:latest$/, "");
+function normalizeModelId(name: string): string {
+  return name.trim().toLowerCase().replace(/:latest$/, "");
 }
 
-function StatusBanner({
-  kind,
-  children,
-}: {
-  kind: StatusKind;
-  children: string;
-}) {
-  return (
-    <p className={`status status--${kind}`} role="status">
-      {children}
-    </p>
-  );
-}
-
-interface Props {
-  settings: AppSettings;
-  onComplete: (settings: AppSettings) => void;
+function hasModelInstalled(installed: OllamaModel[], target: string): boolean {
+  const wanted = normalizeModelId(target);
+  return installed.some((m) => normalizeModelId(m.name) === wanted);
 }
 
 function fileUrlForPath(path: string) {
@@ -107,79 +91,78 @@ function fileUrlForPath(path: string) {
   return normalized.startsWith("/") ? `file://${encoded}` : `file:///${encoded}`;
 }
 
+interface Props {
+  settings: AppSettings;
+  onComplete: (settings: AppSettings) => void;
+}
+
 export function OnboardingWizard({ settings, onComplete }: Props) {
   const [step, setStep] = useState(0);
+  const [storageDir, setStorageDir] = useState("");
   const [baseUrl, setBaseUrl] = useState(settings.ollama_base_url);
+  const [showCustomUrl, setShowCustomUrl] = useState(false);
+
   const [model, setModel] = useState(settings.default_model || DEFAULT_MODEL);
   const [speechModel, setSpeechModel] = useState(
     settings.transcription_model || DEFAULT_SPEECH_MODEL,
   );
   const [customModel, setCustomModel] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
-  const [statusKind, setStatusKind] = useState<StatusKind>("info");
-  const [busy, setBusy] = useState(false);
-  const [models, setModels] = useState<OllamaModel[]>([]);
-  const [hardware, setHardware] = useState<HardwareHints | null>(null);
-  const [storageDir, setStorageDir] = useState("");
+
   const [ollamaInstalled, setOllamaInstalled] = useState<boolean | null>(null);
   const [connected, setConnected] = useState(false);
-  const installAttempted = useRef(false);
+  const [checkingAi, setCheckingAi] = useState(false);
+  const [installingOllama, setInstallingOllama] = useState(false);
+  const [models, setModels] = useState<OllamaModel[]>([]);
+  const [hardware, setHardware] = useState<HardwareHints | null>(null);
+
   const [downloading, setDownloading] = useState(false);
+  const [downloadingModel, setDownloadingModel] = useState<string | null>(null);
+  const [pullProgress, setPullProgress] = useState<OllamaPullProgress | null>(null);
   const [downloadStartedAt, setDownloadStartedAt] = useState<number | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [pullProgress, setPullProgress] = useState<OllamaPullProgress | null>(null);
-  const [downloadingModel, setDownloadingModel] = useState<string | null>(null);
+
+  const [templateId, setTemplateId] = useState(settings.default_template_id || "general");
+  const [autoEnhance, setAutoEnhance] = useState(settings.auto_enhance_on_stop);
+  const [deleteAudio, setDeleteAudio] = useState(settings.delete_audio_after_transcribe);
+
+  const [micTesting, setMicTesting] = useState(false);
+  const [micReady, setMicReady] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [micError, setMicError] = useState<string | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const micCaptureRef = useRef<WavCaptureHandle | null>(null);
+  const micTimerRef = useRef<number | null>(null);
+
+  const [status, setStatus] = useState<string | null>(null);
+  const [statusKind, setStatusKind] = useState<"info" | "success" | "error">("info");
+  const [finishing, setFinishing] = useState(false);
+  const autoStartTriedRef = useRef(false);
+
+  const templates = useMemo(() => allTemplates(settings), [settings]);
 
   const hardwareSummary = useMemo(() => {
     if (!hardware) return null;
     return modelsForHardware(hardware);
   }, [hardware]);
 
+  // Load storage directory & hardware hints up front
   useEffect(() => {
-    setBaseUrl(settings.ollama_base_url);
-    setModel(settings.default_model || DEFAULT_MODEL);
-    setSpeechModel(settings.transcription_model || DEFAULT_SPEECH_MODEL);
-  }, [settings]);
-
-  useEffect(() => {
-    void (async () => {
-      const dir = await getDataDir();
-      setStorageDir(dir);
-    })();
+    void getDataDir().then(setStorageDir).catch(() => {});
+    void getHardwareHints().then(setHardware).catch(() => {});
   }, []);
 
+  // Auto-select recommended text model for hardware
   useEffect(() => {
-    if (step !== 4) return;
-    let cancelled = false;
-    void getHardwareHints().then((hints) => {
-      if (!cancelled) setHardware(hints);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [step]);
-
-  useEffect(() => {
-    if (step !== 4 || customModel || !hardwareSummary) return;
-    if (hardwareSummary.fits.length === 0) {
-      setCustomModel(true);
-      setModel("llama3.2:1b");
-      return;
-    }
+    if (customModel || !hardwareSummary) return;
     const fitsIds = new Set(hardwareSummary.fits.map((m) => m.id));
-    if (!fitsIds.has(model)) {
+    if (hardwareSummary.fits.length > 0 && !fitsIds.has(model)) {
       setModel(hardwareSummary.suggested.id);
     }
-  }, [step, customModel, hardwareSummary, model]);
+  }, [customModel, hardwareSummary, model]);
 
+  // Listen to Ollama pull progress stream in Tauri
   useEffect(() => {
-    if (step !== 2) {
-      return;
-    }
-    void ensureOllamaInstalled();
-  }, [step]);
-
-  useEffect(() => {
+    if (!isTauriDesktop()) return;
     let unlisten: (() => void) | undefined;
     void listen<OllamaPullProgress>(PULL_PROGRESS_EVENT, (event) => {
       setPullProgress(event.payload);
@@ -191,6 +174,7 @@ export function OnboardingWizard({ settings, onComplete }: Props) {
     };
   }, []);
 
+  // Elapsed timer during model downloads
   useEffect(() => {
     if (downloadStartedAt === null) return;
     setElapsedSec(0);
@@ -200,163 +184,191 @@ export function OnboardingWizard({ settings, onComplete }: Props) {
     return () => window.clearInterval(id);
   }, [downloadStartedAt]);
 
-  const goToStep = (next: number) => {
-    setStatus(null);
-    setStatusKind("info");
-    setStep(next);
-  };
-
-  const ensureOllamaInstalled = async () => {
-    setBusy(true);
-    setStatus(null);
-    try {
-      const check = await ollamaIsInstalled();
-      setOllamaInstalled(check.installed);
-      if (check.installed) {
-        setStatus(check.message);
-        return;
-      }
-      if (installAttempted.current) {
-        setStatus(check.message);
-        return;
-      }
-      installAttempted.current = true;
-      setStatus("Ollama not found — running install command…");
-      const msg = await ollamaInstall();
-      const after = await ollamaIsInstalled();
-      setOllamaInstalled(after.installed);
-      setStatus(msg);
-    } catch (e) {
-      setStatus(formatInvokeError(e));
-      setOllamaInstalled(false);
-    } finally {
-      setBusy(false);
+  const stopMicTest = useCallback(() => {
+    if (micTimerRef.current !== null) {
+      window.clearInterval(micTimerRef.current);
+      micTimerRef.current = null;
     }
-  };
+    micCaptureRef.current?.stop();
+    micCaptureRef.current = null;
+    micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    micStreamRef.current = null;
+    setMicTesting(false);
+    setMicLevel(0);
+  }, []);
+
+  useEffect(() => () => stopMicTest(), [stopMicTest]);
+
+  // Smart Ollama probe: detect install, auto-launch if stopped, list models
+  const probeOllama = useCallback(
+    async (allowAutoStart = false) => {
+      setCheckingAi(true);
+      try {
+        const inst = await ollamaIsInstalled();
+        setOllamaInstalled(inst.installed);
+        const conn = await ollamaCheckConnection(baseUrl);
+        if (conn.connected) {
+          setConnected(true);
+          const list = await ollamaListModels(baseUrl).catch(() => []);
+          setModels(list);
+          return true;
+        }
+        setConnected(false);
+        if (inst.installed && allowAutoStart && !autoStartTriedRef.current) {
+          autoStartTriedRef.current = true;
+          setStatusKind("info");
+          setStatus("Starting Ollama in the background…");
+          await ollamaStart().catch(() => {});
+        }
+        return false;
+      } catch {
+        setConnected(false);
+        return false;
+      } finally {
+        setCheckingAi(false);
+      }
+    },
+    [baseUrl],
+  );
+
+  // When entering Step 2, auto-detect and smoothly poll while waiting for Ollama to start
+  useEffect(() => {
+    if (step !== 1) return;
+    let active = true;
+    void probeOllama(true);
+
+    const poll = window.setInterval(() => {
+      if (!active || connected || downloading || installingOllama) return;
+      void probeOllama(false);
+    }, 2200);
+
+    return () => {
+      active = false;
+      window.clearInterval(poll);
+    };
+  }, [step, connected, downloading, installingOllama, probeOllama]);
 
   const chooseStorageFolder = async () => {
+    if (!isTauriDesktop()) return;
     const selected = await open({
       directory: true,
       multiple: false,
-      title: "Choose folder for transcripts and summaries",
+      title: "Choose folder for NoteStack data",
       defaultPath: storageDir || undefined,
     });
     if (typeof selected === "string" && selected.length > 0) {
-      setStorageDir(selected);
+      try {
+        const msg = await setStorageDirectory(selected);
+        setStorageDir(selected);
+        setStatusKind("success");
+        setStatus(msg);
+      } catch (e) {
+        setStatusKind("error");
+        setStatus(formatInvokeError(e));
+      }
     }
   };
 
-  const applyStorageFolder = async () => {
-    if (!storageDir.trim()) {
-      setStatus("Pick a folder to continue.");
-      return;
-    }
-    setBusy(true);
-    setStatus(null);
-    try {
-      const msg = await setStorageDirectory(storageDir.trim());
-      setStatus(msg);
-      goToStep(2);
-    } catch (e) {
-      setStatus(formatInvokeError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const retryOllamaInstall = async () => {
-    setBusy(true);
-    setStatus(null);
+  const handleInstallOllama = async () => {
+    setInstallingOllama(true);
+    setStatusKind("info");
+    setStatus("Installing Ollama… this runs in the background and takes about a minute.");
     try {
       const msg = await ollamaInstall();
-      const after = await ollamaIsInstalled();
-      setOllamaInstalled(after.installed);
-      setStatus(msg);
-    } catch (e) {
-      setStatus(formatInvokeError(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const checkConnection = async () => {
-    setBusy(true);
-    setStatus(null);
-    setConnected(false);
-    try {
-      const res = await ollamaCheckConnection(baseUrl);
-      setConnected(res.connected);
-      if (res.connected) {
-        setStatusKind("success");
-        setStatus("Connected to Ollama. You can continue to download models.");
-        const list = await ollamaListModels(baseUrl);
-        setModels(list);
-      } else {
-        setStatusKind("error");
-        setStatus(
-          res.message.includes("Connection")
-            ? "We couldn't reach Ollama. Make sure the Ollama app is running, then try again."
-            : res.message,
-        );
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const selectPreset = (option: TextModelOption) => {
-    setCustomModel(false);
-    setModel(option.id);
-  };
-
-  const downloadNamedModel = async (name: string) => {
-    setBusy(true);
-    setDownloading(true);
-    setDownloadingModel(name);
-    setStatus(null);
-    setPullProgress(null);
-    setDownloadStartedAt(Date.now());
-    try {
-      await ollamaPullModel(name, baseUrl);
-      const list = await ollamaListModels(baseUrl);
-      setModels(list);
       setStatusKind("success");
-      setStatus(
-        name === model
-          ? `${displayModelName(name)} is ready. Continue to run a quick test.`
-          : `${displayModelName(name)} is ready.`,
-      );
+      setStatus(msg);
+      autoStartTriedRef.current = false;
+      await probeOllama(true);
     } catch (e) {
       setStatusKind("error");
       setStatus(formatInvokeError(e));
     } finally {
-      setBusy(false);
-      setDownloading(false);
-      setDownloadingModel(null);
-      setDownloadStartedAt(null);
+      setInstallingOllama(false);
     }
   };
 
-  const downloadTextModel = () => downloadNamedModel(model);
-  const downloadSpeechModel = () => downloadNamedModel(speechModel);
+  const textReady = connected && hasModelInstalled(models, model);
+  const speechReady = connected && hasModelInstalled(models, speechModel);
+  const allModelsReady = textReady && speechReady;
 
-  const testAndFinish = async () => {
-    setBusy(true);
-    setStatusKind("info");
-    setStatus("Running a quick test with your model…");
+  const pullMissingModels = async () => {
+    const queue: string[] = [];
+    if (!textReady && model.trim()) queue.push(model.trim());
+    if (!speechReady && speechModel.trim() && normalizeModelId(speechModel) !== normalizeModelId(model)) {
+      queue.push(speechModel.trim());
+    }
+    if (queue.length === 0) {
+      setStep(2);
+      return;
+    }
+
+    setDownloading(true);
+    setStatus(null);
+    setDownloadStartedAt(Date.now());
     try {
-      const reply = await ollamaTestModel(model, baseUrl);
+      for (const name of queue) {
+        setDownloadingModel(name);
+        setPullProgress(null);
+        await ollamaPullModel(name, baseUrl);
+        const list = await ollamaListModels(baseUrl).catch(() => []);
+        setModels(list);
+      }
       setStatusKind("success");
-      setStatus(
-        reply.trim()
-          ? `All set! Your model replied: “${reply.trim()}”`
-          : "All set! Your model is working.",
+      setStatus("Models downloaded and ready on your Mac.");
+    } catch (e) {
+      setStatusKind("error");
+      setStatus(formatInvokeError(e));
+    } finally {
+      setDownloading(false);
+      setDownloadingModel(null);
+      setDownloadStartedAt(null);
+      setPullProgress(null);
+    }
+  };
+
+  const toggleMicTest = async () => {
+    if (micTesting) {
+      stopMicTest();
+      return;
+    }
+    setMicError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStreamRef.current = stream;
+      const cap = await createWavCapture(stream);
+      micCaptureRef.current = cap;
+      setMicTesting(true);
+      setMicReady(true);
+      micTimerRef.current = window.setInterval(() => {
+        setMicLevel(cap.currentLevel());
+      }, 90);
+    } catch (e) {
+      setMicError(
+        e instanceof Error
+          ? e.message
+          : "Could not access microphone. Check System Settings → Privacy & Security → Microphone.",
       );
-      const next: AppSettings = normalizeSettings({
+    }
+  };
+
+  const finishSetup = async (skipAiTest = false) => {
+    stopMicTest();
+    setFinishing(true);
+    setStatus(null);
+    try {
+      if (!skipAiTest && connected && textReady) {
+        setStatusKind("info");
+        setStatus(`Verifying ${model} on localhost…`);
+        await ollamaTestModel(model, baseUrl).catch(() => {});
+      }
+      const next = normalizeSettings({
         ...settings,
-        ollama_base_url: baseUrl,
-        default_model: model,
-        transcription_model: speechModel,
+        ollama_base_url: baseUrl.trim() || "http://localhost:11434",
+        default_model: model.trim() || DEFAULT_MODEL,
+        transcription_model: speechModel.trim() || DEFAULT_SPEECH_MODEL,
+        default_template_id: templateId,
+        auto_enhance_on_stop: autoEnhance,
+        delete_audio_after_transcribe: deleteAudio,
         onboarding_complete: true,
       });
       await saveSettings(next);
@@ -365,7 +377,7 @@ export function OnboardingWizard({ settings, onComplete }: Props) {
       setStatusKind("error");
       setStatus(formatInvokeError(e));
     } finally {
-      setBusy(false);
+      setFinishing(false);
     }
   };
 
@@ -376,381 +388,504 @@ export function OnboardingWizard({ settings, onComplete }: Props) {
       ? Math.min(100, Math.round((completed / total) * 100))
       : null;
 
-  const optionFits = (option: TextModelOption) =>
-    hardwareSummary?.fits.some((m) => m.id === option.id) ?? true;
-
-  const stepActions = (
-    back: number | null,
-    forward: () => void,
-    forwardLabel = "Continue",
-    forwardDisabled = false,
-  ) => (
-    <div className="row onboarding-actions">
-      {back !== null ? (
-        <button type="button" className="ghost" onClick={() => goToStep(back)}>
-          Back
-        </button>
-      ) : (
-        <span />
-      )}
-      <button type="button" onClick={forward} disabled={forwardDisabled || busy}>
-        {forwardLabel}
-      </button>
-    </div>
-  );
+  const optionFits = (opt: TextModelOption) =>
+    hardwareSummary?.fits.some((m) => m.id === opt.id) ?? true;
 
   return (
-    <div className="panel onboarding">
-      <div className="onboarding-brand">
-        <NoteStackLogo height={34} />
-        <h1 className="onboarding-heading">Welcome</h1>
-      </div>
-      <p className="muted onboarding-lead">
-        Local-first meeting notes powered by Ollama on your Mac. You choose where
-        transcripts, summaries, and recordings are stored.
-      </p>
-      <ol className="stepper" aria-label="Setup progress">
-        {STEPS.map((label, i) => (
-          <li
-            key={label}
-            className={i === step ? "active" : i < step ? "done" : ""}
-          >
-            {i < step ? (
-              <button
-                type="button"
-                className="stepper-link"
-                onClick={() => goToStep(i)}
+    <div className="onboarding-wrap">
+      <div className="onboarding-card">
+        <header className="onboarding-bar">
+          <NoteStackLogo height={24} variant="light" />
+          <ol className="onboarding-steps" aria-label="Setup progress">
+            {STEPS.map((s, idx) => (
+              <li
+                key={s.num}
+                className={idx === step ? "active" : idx < step ? "done" : ""}
               >
-                {label}
-              </button>
-            ) : (
-              label
-            )}
-          </li>
-        ))}
-      </ol>
+                <span>{idx < step ? "✓" : s.num}</span>
+                <span>{s.label}</span>
+              </li>
+            ))}
+          </ol>
+        </header>
 
-      {step === 0 && (
-        <section className="onboarding-step" aria-labelledby="onboarding-step-0">
-          <p id="onboarding-step-0">
-            This wizard helps you pick a storage folder, install Ollama if needed,
-            download speech and text models for live transcription and summaries, and
-            verify everything works before you record.
-          </p>
-          <div className="row onboarding-actions single">
-            <button type="button" onClick={() => goToStep(1)}>Get started</button>
-          </div>
-        </section>
-      )}
+        <div className="onboarding-body">
+          {step === 0 && (
+            <>
+              <div>
+                <p className="ns-kicker">
+                  <span className="ns-kicker-num">01</span>
+                  <span>—</span>
+                  <span>Local-first setup</span>
+                </p>
+                <h1 className="onboarding-hero-title">
+                  Meeting notes that <em>never</em> leave your Mac.
+                </h1>
+              </div>
 
-      {step === 1 && (
-        <section className="onboarding-step" aria-labelledby="onboarding-step-1">
-          <h2 id="onboarding-step-1" className="onboarding-step-title">Storage folder</h2>
-          <p>
-            Transcripts, AI summaries, and audio recordings are saved under the
-            folder you choose. You can change this later in Settings before your
-            first meeting.
-          </p>
-          <label>
-            Storage folder
-            <input
-              readOnly
-              className="storage-path"
-              value={storageDir}
-              placeholder="Choose a folder…"
-            />
-          </label>
-          <div className="row tight">
-            <button type="button" className="secondary" onClick={chooseStorageFolder}>
-              Choose folder…
-            </button>
-            {storageDir && (
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => void openUrl(fileUrlForPath(storageDir))}
-              >
-                Open in Finder
-              </button>
-            )}
-          </div>
-          {status && <p className="status">{status}</p>}
-          <div className="row onboarding-actions">
-            <button type="button" className="ghost" onClick={() => goToStep(0)}>
-              Back
-            </button>
-            <button
-              type="button"
-              onClick={applyStorageFolder}
-              disabled={busy || !storageDir}
-            >
-              Continue
-            </button>
-          </div>
-        </section>
-      )}
+              <p className="muted" style={{ margin: 0, fontSize: "0.94rem", lineHeight: 1.6 }}>
+                Jot rough bullets during calls. NoteStack transcribes locally and merges
+                your notes with the transcript using Ollama — no bot, no account, no cloud audio.
+              </p>
 
-      {step === 2 && (
-        <section className="onboarding-step" aria-labelledby="onboarding-step-2">
-          <h2 id="onboarding-step-2" className="onboarding-step-title">Install Ollama</h2>
-          <p>
-            NoteStack uses Ollama on your Mac for summaries and transcription.
-            If Ollama is not installed, we run the official install command
-            automatically (Homebrew on macOS when available).
-          </p>
-          {ollamaInstalled === false && (
-            <p className="muted">
-              Automatic install did not complete. You can retry or install manually,
-              then open the Ollama app once so the API is available at{" "}
-              <code>localhost:11434</code>.
-            </p>
+              <div className="onboarding-pillars">
+                <div className="onboarding-pillar">
+                  <strong>No meeting bot</strong>
+                  <span>Records quietly on your Mac. Works for Zoom, Meet, Teams, and in-person.</span>
+                </div>
+                <div className="onboarding-pillar">
+                  <strong>Audio stays on disk</strong>
+                  <span>Stored in a local SQLite database. Delete audio and keep text anytime.</span>
+                </div>
+                <div className="onboarding-pillar">
+                  <strong>AI on localhost</strong>
+                  <span>Summaries, Recipes, and Ask run on your own hardware via Ollama.</span>
+                </div>
+              </div>
+
+              <div className="storage-inline">
+                <div style={{ minWidth: 0 }}>
+                  <span className="ns-kicker" style={{ display: "block", marginBottom: "0.15rem" }}>
+                    Storage folder
+                  </span>
+                  <span className="storage-inline-path" title={storageDir}>
+                    {storageDir || "~/Library/Application Support/NoteStack"}
+                  </span>
+                </div>
+                <div className="row tight" style={{ flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="secondary sm"
+                    onClick={() => void chooseStorageFolder()}
+                  >
+                    Change…
+                  </button>
+                  {storageDir && isTauriDesktop() && (
+                    <button
+                      type="button"
+                      className="ghost sm"
+                      onClick={() => void openUrl(fileUrlForPath(storageDir))}
+                    >
+                      Finder
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
           )}
-          <div className="row tight">
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => openUrl("https://ollama.com/download")}
-            >
-              Open Ollama download page
-            </button>
-            <button type="button" onClick={retryOllamaInstall} disabled={busy}>
-              {ollamaInstalled ? "Re-run install / start Ollama" : "Retry install"}
-            </button>
-          </div>
-          {status && <p className="status">{status}</p>}
-          {stepActions(1, () => goToStep(3), "Continue", busy)}
-        </section>
-      )}
 
-      {step === 3 && (
-        <section className="onboarding-step" aria-labelledby="onboarding-step-3">
-          <h2 id="onboarding-step-3" className="onboarding-step-title">Connect to Ollama</h2>
-          <label>
-            Ollama API URL
-            <input
-              value={baseUrl}
-              onChange={(e) => {
-                setBaseUrl(e.target.value);
-                setConnected(false);
-              }}
-              placeholder="http://localhost:11434"
-            />
-          </label>
-          <button type="button" onClick={checkConnection} disabled={busy}>
-            Test connection
-          </button>
-          {status && <StatusBanner kind={statusKind}>{status}</StatusBanner>}
-          {!connected && (
-            <p className="muted small">
-              Test the connection to continue. Ollama must be running at the URL above.
-            </p>
-          )}
-          <div className="row onboarding-actions">
-            <button type="button" className="ghost" onClick={() => goToStep(2)}>
-              Back
-            </button>
-            <button
-              type="button"
-              disabled={!connected || busy}
-              onClick={() => goToStep(4)}
-            >
-              Continue
-            </button>
-          </div>
-        </section>
-      )}
+          {step === 1 && (
+            <>
+              <div>
+                <p className="ns-kicker">
+                  <span className="ns-kicker-num">02</span>
+                  <span>—</span>
+                  <span>Local AI runtime</span>
+                </p>
+                <h1 className="onboarding-hero-title" style={{ fontSize: "2.1rem" }}>
+                  Connect <em>Ollama</em> &amp; pick your models.
+                </h1>
+              </div>
 
-      {step === 4 && (
-        <section className="onboarding-step" aria-labelledby="onboarding-step-4">
-          <h2 id="onboarding-step-4" className="onboarding-step-title">Download models</h2>
-          <p className="muted">
-            NoteStack records WAV audio and transcribes with Ollama on your Mac (live
-            every ~10s while recording, then a final pass when you stop).
-          </p>
+              <div className="check-list">
+                <div className="check-row">
+                  <div className="check-row-left">
+                    <span className={`check-badge ${ollamaInstalled ? "ok" : ollamaInstalled === false ? "warn" : ""}`}>
+                      {ollamaInstalled ? "✓" : ollamaInstalled === false ? "!" : "·"}
+                    </span>
+                    <div>
+                      <strong style={{ fontSize: "0.86rem", display: "block" }}>
+                        {ollamaInstalled
+                          ? "Ollama installed"
+                          : ollamaInstalled === false
+                            ? "Ollama not detected"
+                            : "Checking for Ollama…"}
+                      </strong>
+                      <span className="muted small">
+                        {ollamaInstalled
+                          ? "Runs models privately on your Mac."
+                          : "Install automatically or download from ollama.com."}
+                      </span>
+                    </div>
+                  </div>
+                  {ollamaInstalled === false && (
+                    <div className="row tight">
+                      <button
+                        type="button"
+                        className="accent sm"
+                        disabled={installingOllama}
+                        onClick={() => void handleInstallOllama()}
+                      >
+                        {installingOllama ? "Installing…" : "Install Ollama"}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary sm"
+                        onClick={() => void openUrl("https://ollama.com/download")}
+                      >
+                        Download
+                      </button>
+                    </div>
+                  )}
+                </div>
 
-          <h3 className="onboarding-step-subtitle">Speech model (live + final transcript)</h3>
-          <p className="muted small">
-            Use an audio-capable Ollama model such as{" "}
-            <code>gemma4:e4b</code> (recommended on 8 GB+ RAM Macs) or{" "}
-            <code>gemma4:e2b</code> for smaller machines. There is no official{" "}
-            <code>whisper</code> model in Ollama.
-          </p>
-          <label>
-            Speech model name
-            <input
-              value={speechModel}
-              onChange={(e) => setSpeechModel(e.target.value)}
-              placeholder={DEFAULT_SPEECH_MODEL}
-              disabled={downloading}
-            />
-          </label>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => void downloadSpeechModel()}
-            disabled={busy || downloading || !speechModel.trim()}
-          >
-            {downloading && downloadingModel === speechModel
-              ? "Downloading…"
-              : "Download speech model"}
-          </button>
+                <div className="check-row">
+                  <div className="check-row-left">
+                    <span className={`check-badge ${connected ? "ok" : "warn"}`}>
+                      {connected ? "✓" : "·"}
+                    </span>
+                    <div>
+                      <strong style={{ fontSize: "0.86rem", display: "block" }}>
+                        {connected
+                          ? `Connected · ${baseUrl.replace(/^https?:\/\//, "")}`
+                          : "Waiting for Ollama to start…"}
+                      </strong>
+                      <span className="muted small">
+                        {connected
+                          ? `${models.length} local model${models.length === 1 ? "" : "s"} available on this Mac.`
+                          : "Open the Ollama app if it hasn't launched yet — we detect it automatically."}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="row tight">
+                    {!connected && ollamaInstalled && (
+                      <button
+                        type="button"
+                        className="secondary sm"
+                        disabled={checkingAi}
+                        onClick={() => {
+                          autoStartTriedRef.current = false;
+                          void probeOllama(true);
+                        }}
+                      >
+                        Start Ollama
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="ghost sm"
+                      onClick={() => setShowCustomUrl((v) => !v)}
+                    >
+                      URL
+                    </button>
+                  </div>
+                </div>
+              </div>
 
-          <h3 className="onboarding-step-subtitle">Text model (summaries)</h3>
-          {hardwareSummary ? (
-            <p className="muted hardware-summary">
-              About <strong>{formatDiskGb(hardwareSummary.diskGbFree)}</strong> free on
-              your home disk and <strong>{Math.round(hardwareSummary.ramGbTotal)} GB</strong> RAM.
-              {hardwareSummary.fits.length > 0 ? (
+              {showCustomUrl && (
+                <label>
+                  Ollama API URL
+                  <input
+                    value={baseUrl}
+                    onChange={(e) => {
+                      setBaseUrl(e.target.value);
+                      setConnected(false);
+                    }}
+                    placeholder="http://localhost:11434"
+                  />
+                </label>
+              )}
+
+              {connected && (
                 <>
-                  {" "}
-                  We suggest <strong>{hardwareSummary.suggested.label}</strong> (~
-                  {hardwareSummary.suggested.downloadGb} GB download).
-                </>
-              ) : (
-                <>
-                  {" "}
-                  Free space or RAM is tight for our presets—you can still enter a smaller model
-                  name below.
+                  {hardwareSummary && (
+                    <p className="muted small" style={{ margin: 0 }}>
+                      Detected <strong>{Math.round(hardwareSummary.ramGbTotal)} GB RAM</strong> &amp;{" "}
+                      <strong>{formatDiskGb(hardwareSummary.diskGbFree)}</strong> free disk — recommended{" "}
+                      <strong>{hardwareSummary.suggested.label}</strong>.
+                    </p>
+                  )}
+
+                  <div className="model-grid">
+                    {TEXT_MODEL_OPTIONS.slice(0, 4).map((opt) => {
+                      const fits = optionFits(opt);
+                      const installed = hasModelInstalled(models, opt.id);
+                      const selected = !customModel && model === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`model-card${selected ? " selected" : ""}`}
+                          disabled={!fits || downloading}
+                          onClick={() => {
+                            setCustomModel(false);
+                            setModel(opt.id);
+                          }}
+                        >
+                          <span className="model-card-head">
+                            <span>{opt.label}</span>
+                            {installed ? (
+                              <span className="badge-pill">Installed</span>
+                            ) : opt.id === hardwareSummary?.suggested.id ? (
+                              <span className="badge-pill">Suggested</span>
+                            ) : null}
+                          </span>
+                          <span className="model-card-meta">
+                            ~{opt.downloadGb} GB · {opt.minRamGb} GB RAM+
+                          </span>
+                          <span className="model-card-desc">{opt.description}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="row between" style={{ gap: "0.75rem" }}>
+                    <label style={{ flex: 1 }}>
+                      Speech model (live + final transcript)
+                      <select
+                        value={speechModel}
+                        disabled={downloading}
+                        onChange={(e) => setSpeechModel(e.target.value)}
+                      >
+                        <option value="gemma4:e4b">
+                          gemma4:e4b — Best accuracy {hasModelInstalled(models, "gemma4:e4b") ? "(Installed)" : ""}
+                        </option>
+                        <option value="gemma4:e2b">
+                          gemma4:e2b — Lighter &amp; faster {hasModelInstalled(models, "gemma4:e2b") ? "(Installed)" : ""}
+                        </option>
+                      </select>
+                    </label>
+                    <label style={{ width: "auto", alignSelf: "flex-end", paddingBottom: "0.35rem" }} className="check">
+                      <input
+                        type="checkbox"
+                        checked={customModel}
+                        disabled={downloading}
+                        onChange={(e) => setCustomModel(e.target.checked)}
+                      />
+                      Custom text model
+                    </label>
+                  </div>
+
+                  {customModel && (
+                    <label>
+                      Custom Ollama text model
+                      <input
+                        value={model}
+                        disabled={downloading}
+                        onChange={(e) => setModel(e.target.value)}
+                        placeholder="e.g. mistral, llama3.1:8b, qwen2.5:7b"
+                      />
+                    </label>
+                  )}
+
+                  {downloading && downloadingModel && (
+                    <div className="download-progress" aria-live="polite">
+                      <div className="row between">
+                        <span style={{ fontSize: "0.84rem" }}>
+                          Downloading <strong>{downloadingModel}</strong>
+                        </span>
+                        <span className="mono">{formatElapsed(elapsedSec)}</span>
+                      </div>
+                      <div
+                        className={`download-progress-bar${progressPct == null ? " indeterminate" : ""}`}
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={progressPct ?? undefined}
+                      >
+                        {progressPct != null && (
+                          <div
+                            className="download-progress-fill"
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        )}
+                      </div>
+                      <p className="muted small" style={{ margin: 0 }}>
+                        {pullProgress
+                          ? pullStatusLabel(pullProgress.status)
+                          : "Starting download…"}
+                        {completed != null && total != null && total > 0 && (
+                          <>
+                            {" "}
+                            · {formatBytes(completed)} / {formatBytes(total)}
+                            {progressPct != null ? ` (${progressPct}%)` : ""}
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  )}
                 </>
               )}
-            </p>
-          ) : (
-            <p className="muted">Checking disk and memory…</p>
+            </>
           )}
 
-          <fieldset className="model-options" disabled={downloading}>
-            <legend>Choose a text model</legend>
-            {TEXT_MODEL_OPTIONS.map((option) => {
-              const fits = optionFits(option);
-              return (
-                <label
-                  key={option.id}
-                  className={`model-option${!customModel && model === option.id ? " selected" : ""}${!fits ? " disabled" : ""}`}
-                >
-                  <input
-                    type="radio"
-                    name="text-model"
-                    checked={!customModel && model === option.id}
-                    disabled={!fits || downloading}
-                    onChange={() => selectPreset(option)}
-                  />
-                  <span className="model-option-body">
-                    <span className="model-option-title">
-                      {option.label}
-                      {!fits && <span className="model-option-badge">Needs more disk or RAM</span>}
-                      {fits && option.id === hardwareSummary?.suggested.id && (
-                        <span className="model-option-badge recommended">Suggested</span>
-                      )}
-                    </span>
-                    <span className="model-option-meta">
-                      ~{option.downloadGb} GB · {option.minRamGb} GB RAM min
-                    </span>
-                    <span className="model-option-desc">{option.description}</span>
+          {step === 2 && (
+            <>
+              <div>
+                <p className="ns-kicker">
+                  <span className="ns-kicker-num">03</span>
+                  <span>—</span>
+                  <span>Quick check</span>
+                </p>
+                <h1 className="onboarding-hero-title" style={{ fontSize: "2.1rem" }}>
+                  Test your mic &amp; <em>you’re set.</em>
+                </h1>
+              </div>
+
+              <div className="check-row">
+                <div className="check-row-left" style={{ flex: 1 }}>
+                  <span className={`check-badge ${micReady ? "ok" : ""}`}>
+                    {micReady ? "✓" : "🎙"}
                   </span>
-                </label>
-              );
-            })}
-          </fieldset>
-
-          <label className="custom-model-toggle">
-            <input
-              type="checkbox"
-              checked={customModel}
-              disabled={downloading}
-              onChange={(e) => setCustomModel(e.target.checked)}
-            />
-            Use a custom model name
-          </label>
-
-          {customModel && (
-            <label>
-              Model to download & use
-              <input
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                disabled={downloading}
-              />
-            </label>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void downloadTextModel()}
-            disabled={busy || downloading || !model.trim()}
-          >
-            {downloading && downloadingModel === model
-              ? "Downloading…"
-              : "Download text model"}
-          </button>
-          {downloading && downloadingModel && (
-            <div className="download-progress" aria-live="polite">
-              <div className="download-progress-header">
-                <span className="download-progress-label">
-                  Downloading <strong>{downloadingModel}</strong>
-                </span>
-                <span className="download-progress-timer mono">{formatElapsed(elapsedSec)}</span>
+                  <div style={{ flex: 1 }}>
+                    <strong style={{ fontSize: "0.86rem", display: "block" }}>
+                      {micTesting
+                        ? "Listening — speak a quick phrase"
+                        : micReady
+                          ? "Microphone permission granted"
+                          : "Microphone check (optional)"}
+                    </strong>
+                    {micTesting ? (
+                      <div className="row" style={{ marginTop: "0.35rem" }}>
+                        <div className="mic-meter-bar">
+                          <div
+                            className="mic-meter-fill"
+                            style={{ width: `${Math.max(4, Math.round(micLevel * 100))}%` }}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="muted small">
+                        Grant macOS microphone access now so your first call starts cleanly.
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className={micTesting ? "secondary sm" : "accent sm"}
+                  onClick={() => void toggleMicTest()}
+                >
+                  {micTesting ? "Stop test" : micReady ? "Test again" : "Test mic"}
+                </button>
               </div>
-              <div
-                className={`download-progress-bar${progressPct == null ? " indeterminate" : ""}`}
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={progressPct ?? undefined}
-              >
-                {progressPct != null && (
-                  <div
-                    className="download-progress-fill"
-                    style={{ width: `${progressPct}%` }}
+              {micError && <p className="error">{micError}</p>}
+
+              <label>
+                Default meeting template
+                <select
+                  value={templateId}
+                  onChange={(e) => setTemplateId(e.target.value)}
+                >
+                  {templates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label} — {t.description}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={autoEnhance}
+                    onChange={(e) => setAutoEnhance(e.target.checked)}
                   />
-                )}
+                  Automatically enhance notes &amp; extract tasks when a meeting ends
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={deleteAudio}
+                    onChange={(e) => setDeleteAudio(e.target.checked)}
+                  />
+                  Delete raw audio after transcription (keep transcript &amp; notes only)
+                </label>
               </div>
-              <p className="muted small download-progress-detail">
-                {pullProgress
-                  ? pullStatusLabel(pullProgress.status)
-                  : "Starting download…"}
-                {completed != null && total != null && total > 0 && (
-                  <>
-                    {" "}
-                    · {formatBytes(completed)} / {formatBytes(total)}
-                    {progressPct != null && ` (${progressPct}%)`}
-                  </>
-                )}
-              </p>
-            </div>
+            </>
           )}
-          {models.length > 0 && (
-            <div className="installed-models">
-              <p className="muted small">Already on your Mac</p>
-              <ul className="model-chips">
-                {models.map((m) => (
-                  <li key={m.name}>{displayModelName(m.name)}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {status && !downloading && (
-            <StatusBanner kind={statusKind}>{status}</StatusBanner>
-          )}
-          {stepActions(3, () => goToStep(5), "Continue", downloading)}
-        </section>
-      )}
 
-      {step === 5 && (
-        <section className="onboarding-step" aria-labelledby="onboarding-step-5">
-          <h2 id="onboarding-step-5" className="onboarding-step-title">Test & finish</h2>
-          <p>Run a quick generation test with <strong>{model}</strong>.</p>
-          <button type="button" onClick={testAndFinish} disabled={busy}>
-            Test & finish setup
-          </button>
-          {status && <StatusBanner kind={statusKind}>{status}</StatusBanner>}
-          <div className="row onboarding-actions">
-            <button type="button" className="ghost" onClick={() => goToStep(4)}>
-              Back
-            </button>
-            <span />
+          {status && (
+            <p className={`status status--${statusKind}`} role="status">
+              {status}
+            </p>
+          )}
+        </div>
+
+        <footer className="onboarding-foot">
+          <div>
+            {step > 0 ? (
+              <button
+                type="button"
+                className="ghost"
+                disabled={downloading || finishing}
+                onClick={() => {
+                  stopMicTest();
+                  setStatus(null);
+                  setStep((s) => Math.max(0, s - 1));
+                }}
+              >
+                Back
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ghost sm"
+                onClick={() => void finishSetup(true)}
+              >
+                Skip setup
+              </button>
+            )}
           </div>
-        </section>
-      )}
+
+          <div className="row tight">
+            {step === 0 && (
+              <button type="button" onClick={() => { setStatus(null); setStep(1); }}>
+                Continue →
+              </button>
+            )}
+
+            {step === 1 && (
+              <>
+                <button
+                  type="button"
+                  className="ghost sm"
+                  disabled={downloading}
+                  onClick={() => {
+                    setStatus(null);
+                    setStep(2);
+                  }}
+                >
+                  Skip AI for now
+                </button>
+                {connected && !allModelsReady ? (
+                  <button
+                    type="button"
+                    className="accent"
+                    disabled={downloading}
+                    onClick={() => void pullMissingModels()}
+                  >
+                    {downloading ? "Downloading…" : "Download & continue"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={downloading || (!connected && installingOllama)}
+                    onClick={() => {
+                      setStatus(null);
+                      setStep(2);
+                    }}
+                  >
+                    {allModelsReady ? "Continue →" : "Continue without AI"}
+                  </button>
+                )}
+              </>
+            )}
+
+            {step === 2 && (
+              <button
+                type="button"
+                className="accent"
+                disabled={finishing}
+                onClick={() => void finishSetup(false)}
+              >
+                {finishing ? "Opening NoteStack…" : "Start using NoteStack →"}
+              </button>
+            )}
+          </div>
+        </footer>
+      </div>
     </div>
   );
 }

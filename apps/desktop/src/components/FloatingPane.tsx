@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { runLiveSkill } from "../api";
-import { NoteStackMark } from "./NoteStackMark";
-import { LIVE_SKILLS } from "../types";
-import type { AppSettings } from "../types";
+import { formatInvokeError } from "../lib/errors";
+import { LIVE_SKILLS, type AppSettings } from "../types";
+import { MarkdownNote } from "./MarkdownNote";
 
 interface Props {
   visible: boolean;
@@ -35,7 +35,7 @@ export function FloatingPane({
   const [ask, setAsk] = useState("");
   const [askReply, setAskReply] = useState<string | null>(null);
   const [skillBusy, setSkillBusy] = useState(false);
-  const [tab, setTab] = useState<"live" | "notes" | "ask">("live");
+  const [tab, setTab] = useState<"live" | "notes" | "ask">("ask");
 
   if (!visible) return null;
 
@@ -51,7 +51,7 @@ export function FloatingPane({
       setAskReply(text);
       setTab("ask");
     } catch (e) {
-      setAskReply(e instanceof Error ? e.message : String(e));
+      setAskReply(formatInvokeError(e));
     } finally {
       setSkillBusy(false);
     }
@@ -68,7 +68,7 @@ export function FloatingPane({
       );
       setAskReply(text);
     } catch (e) {
-      setAskReply(e instanceof Error ? e.message : String(e));
+      setAskReply(formatInvokeError(e));
     } finally {
       setSkillBusy(false);
     }
@@ -77,92 +77,114 @@ export function FloatingPane({
   return (
     <div className="floating-pane" role="dialog" aria-label="Live assist">
       <header className="floating-header">
-        <div className="floating-brand">
-          <NoteStackMark size={18} variant="light" />
-          <strong>Live Assist</strong>
+        <div className="row tight">
           <span className="rec-dot" aria-hidden />
-          <span className="muted small">{formatElapsed(elapsedMs)}</span>
+          <strong style={{ fontSize: "0.84rem" }}>Live Assist</strong>
+          <span className="mono" style={{ color: "var(--ns-on-dark-muted)" }}>
+            {formatElapsed(elapsedMs)}
+          </span>
         </div>
-        <button type="button" className="ghost small" onClick={onClose}>
+        <button
+          type="button"
+          className="ghost sm"
+          style={{ color: "var(--ns-on-dark)" }}
+          onClick={onClose}
+        >
           Hide
         </button>
       </header>
-      <p className="consent-banner small">
-        Bot-free capture: recording indicator is on. Get consent from participants.
-      </p>
-      <nav className="floating-tabs">
-        {(["live", "notes", "ask"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            className={tab === t ? "active" : "ghost"}
-            onClick={() => setTab(t)}
-          >
-            {t === "live" ? "Transcript" : t === "notes" ? "Manual notes" : "Ask / Skills"}
-          </button>
-        ))}
-      </nav>
-      {tab === "live" && (
-        <textarea
-          rows={8}
-          value={liveTranscript}
-          onChange={(e) => onLiveTranscriptChange(e.target.value)}
-          placeholder="Live transcript…"
-        />
-      )}
-      {tab === "notes" && (
-        <textarea
-          rows={8}
-          className="manual-notes"
-          value={manualNotes}
-          onChange={(e) => onManualNotesChange(e.target.value)}
-          placeholder="Jot bullets while you listen (Granola-style)…"
-        />
-      )}
-      {tab === "ask" && (
-        <div className="ask-block">
-          <div className="skill-row">
-            {LIVE_SKILLS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                className="secondary small"
-                disabled={skillBusy}
-                onClick={() => void runSkill(s.id)}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-          <label className="small">
-            Ask about this meeting (type / for skills)
-            <input
-              value={ask}
-              onChange={(e) => {
-                const v = e.target.value;
-                setAsk(v);
-                if (v.startsWith("/")) {
-                  const match = LIVE_SKILLS.find((s) =>
-                    v.toLowerCase().includes(s.id),
-                  );
-                  if (match) void runSkill(match.id);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void submitAsk();
-              }}
-            />
-          </label>
-          <button
-            type="button"
-            disabled={skillBusy}
-            onClick={() => void submitAsk()}
-          >
-            Ask
-          </button>
-          {askReply && <pre className="skill-output">{askReply}</pre>}
+
+      <div className="floating-body">
+        <div className="segmented" style={{ alignSelf: "stretch" }}>
+          {(
+            [
+              ["ask", "Ask & Skills"],
+              ["notes", "Notes"],
+              ["live", "Transcript"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              style={{ flex: 1 }}
+              className={tab === id ? "active" : ""}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
-      )}
+
+        {tab === "live" && (
+          <textarea
+            rows={7}
+            style={{ marginTop: 0 }}
+            value={liveTranscript}
+            onChange={(e) => onLiveTranscriptChange(e.target.value)}
+            placeholder="Live on-device transcript…"
+          />
+        )}
+
+        {tab === "notes" && (
+          <textarea
+            rows={7}
+            style={{ marginTop: 0 }}
+            value={manualNotes}
+            onChange={(e) => onManualNotesChange(e.target.value)}
+            placeholder="Jot bullets while you listen…"
+          />
+        )}
+
+        {tab === "ask" && (
+          <>
+            <div className="recipe-chips">
+              {LIVE_SKILLS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="recipe-chip"
+                  disabled={skillBusy}
+                  onClick={() => void runSkill(s.id)}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+            <div className="ask-input-bar">
+              <input
+                value={ask}
+                onChange={(e) => setAsk(e.target.value)}
+                placeholder="Ask about this live call…"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void submitAsk();
+                }}
+              />
+              <button
+                type="button"
+                className="sm"
+                disabled={skillBusy || !ask.trim()}
+                onClick={() => void submitAsk()}
+              >
+                {skillBusy ? "…" : "↵"}
+              </button>
+            </div>
+            {askReply && (
+              <div
+                style={{
+                  maxHeight: "11rem",
+                  overflowY: "auto",
+                  padding: "0.6rem 0.75rem",
+                  borderRadius: "var(--radius-sm)",
+                  background: "var(--ns-bg-elevated)",
+                  border: "1px solid var(--ns-border)",
+                }}
+              >
+                <MarkdownNote content={askReply} />
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
