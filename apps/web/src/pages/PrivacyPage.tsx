@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { NoteStackMark } from '../components/NoteStackMark'
+import { NoteStackLogo } from '../components/NoteStackLogo'
 
 export function PrivacyPage() {
   return (
@@ -9,14 +9,14 @@ export function PrivacyPage() {
           <Link to="/" className="ns-text-link text-sm">
             ← Back to home
           </Link>
-          <div className="mt-6 flex items-start gap-4">
-            <NoteStackMark size={36} className="mt-1 shrink-0" variant="light" />
+          <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h1 className="ns-display text-4xl">Privacy Policy</h1>
               <p className="mt-2 text-sm text-[var(--color-ns-text-muted)]">
                 Last updated: October 3, 2026
               </p>
             </div>
+            <NoteStackLogo height={28} className="shrink-0" />
           </div>
         </div>
       </div>

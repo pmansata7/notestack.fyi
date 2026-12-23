@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="64" viewBox="0 0 320 64" fill="none" aria-hidden="true">
+  <g transform="translate(0 8) scale(1)">
+    <path d="M7 9h31.2l3.8 7.2H10.8L7 9z" fill="#171614"/>
+    <path d="M7 20h12.4l3.8 7.2H7V20z" fill="#0f766e"/>
+    <path d="M19.4 20h19l3.6 7.2H23.2L19.4 20z" fill="#171614"/>
+    <path d="M7 31h31.2l3.8 7.2H10.8L7 31z" fill="#171614"/>
+  </g>
+  <text
+    x="72"
+    y="42"
+    fill="#171614"
+    font-family="Geist, system-ui, -apple-system, sans-serif"
+    font-size="28"
+    font-weight="700"
+    letter-spacing="-1.1"
+  >NoteStack</text>
+</svg>

@@ -149,6 +149,9 @@ function App() {
   if (view === "onboarding") {
     return (
       <div className="app">
+        <header className="topbar onboarding-topbar">
+          <NoteStackLogo height={26} className="brand-logo" />
+        </header>
         <main className="page-shell">
           <OnboardingWizard
             settings={settings}

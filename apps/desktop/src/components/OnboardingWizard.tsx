@@ -23,6 +23,7 @@ import {
   type TextModelOption,
 } from "../lib/modelRecommendations";
 import { normalizeSettings } from "../lib/settings";
+import { NoteStackLogo } from "./NoteStackLogo";
 import type {
   AppSettings,
   HardwareHints,
@@ -400,9 +401,10 @@ export function OnboardingWizard({ settings, onComplete }: Props) {
 
   return (
     <div className="panel onboarding">
-      <h1>
-        Welcome to Note<span className="gradient">Stack</span>
-      </h1>
+      <div className="onboarding-brand">
+        <NoteStackLogo height={34} />
+        <h1 className="onboarding-heading">Welcome</h1>
+      </div>
       <p className="muted onboarding-lead">
         Local-first meeting notes powered by Ollama on your Mac. You choose where
         transcripts, summaries, and recordings are stored.

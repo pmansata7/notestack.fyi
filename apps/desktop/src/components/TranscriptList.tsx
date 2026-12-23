@@ -1,3 +1,4 @@
+import { NoteStackMark } from "./NoteStackMark";
 import type { Transcript } from "../types";
 
 interface Props {
@@ -45,6 +46,7 @@ export function TranscriptList({
       </label>
       {items.length === 0 ? (
         <div className="empty sidebar-empty">
+          <NoteStackMark size={32} variant="light" />
           <p className="empty-title">No recordings yet</p>
           <p className="muted small">
             Start a session with the button above to capture audio and notes locally.

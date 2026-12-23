@@ -370,17 +370,30 @@ body {
 }
 
 .ns-window-title {
+  display: flex;
   min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   text-align: center;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--color-ns-text);
 }
 
-.ns-window-title span {
+.ns-window-brand {
+  max-width: 6.5rem;
+}
+
+.ns-window-meeting {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ns-window-meeting span {
   margin-left: 0.5rem;
   font-family: var(--font-mono);
   font-weight: 400;
@@ -1539,6 +1552,12 @@ body {
   height: auto;
   opacity: 0.08;
   pointer-events: none;
+}
+
+.ns-cta-logo {
+  position: relative;
+  z-index: 1;
+  margin-bottom: 0.25rem;
 }
 
 .ns-cta-foot {

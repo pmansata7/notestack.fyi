@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { NoteStackLogo } from '../NoteStackLogo'
 import { usePrefersReducedMotion } from '../../hooks/usePrefersReducedMotion'
 
 /**
@@ -61,7 +62,10 @@ export function HeroDemo() {
           <span />
         </div>
         <div className="ns-window-title">
-          Weekly product sync<span>{clock}</span>
+          <NoteStackLogo height={16} className="ns-window-brand shrink-0" />
+          <span className="ns-window-meeting">
+            Weekly product sync<span>{clock}</span>
+          </span>
         </div>
         <span className="ns-rec">Rec</span>
       </div>
