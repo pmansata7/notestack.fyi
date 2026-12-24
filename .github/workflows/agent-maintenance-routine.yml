@@ -1,0 +1,28 @@
+# Weekly non-destructive hygiene for Cloud Agent docs and CI signal.
+name: Agent maintenance routine
+
+on:
+  schedule:
+  # Mondays 09:00 UTC (~14:30 IST)
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  routine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Agent documentation and link audit
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_ACTIONS: "true"
+        run: node scripts/agent-maintenance-routine.mjs
