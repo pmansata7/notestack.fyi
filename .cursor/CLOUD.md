@@ -4,18 +4,55 @@ Cloud-only instructions (read with `.cursor/rules/*.mdc`). Uses **GITHUB_TOKEN**
 
 **Repo setting:** Settings → Actions → General → **Workflow permissions** → **Read and write permissions** (required so auto-ship workflows can label and squash-merge PRs).
 
+NoteStack is **cloud-first**: agents verify on the Cloud VM; production schema ships via GitHub Actions after merge to `main`.
+
+## Grok Build Projects and workers
+
+For large or multi-repo work, use a **Grok Build Project** (shared Agent Store, coordinator + workers):
+
+| Pattern | Use when |
+|---------|----------|
+| **Coordinator** | Owns plan, user updates, and merge order |
+| **Worker** | One branch / PR; read `docs/PRODUCT.md`, `docs/SECURITY.md`, `.cursor/skills/verify/SKILL.md` first |
+| **Fan-out** | Same pattern across monorepo apps (`apps/web`, `apps/desktop`) and sibling products |
+
+Delegate implementation; the coordinator reconciles status and ship order. See `docs/AGENT-TOOLS.md`.
+
+## Verify before done
+
+Workers **must** run the verify skill before marking work complete:
+
+`.cursor/skills/verify/SKILL.md` — builds for **web** and **desktop** when those paths change.
+
+## Coordinator prompts (keep high level)
+
+Good coordinator messages:
+
+- **Outcome:** merged PR, marketing site update, desktop feature, or migration committed.
+- **Constraints:** monorepo paths; no Prisma; Supabase migrations only via committed files.
+- **Evidence:** verify commands for touched apps; link Project store tracker when relevant.
+
+Avoid micromanaging file-level edits — assign workers with `apps/web` or `apps/desktop` context.
+
+## Auto code review and ship
+
+- `.github/workflows/pr-risk-review.yml` (`CURSOR_API_KEY`)
+- **Web CI** — `.github/workflows/web-ci.yml` when `apps/web/**` changes
+- **`cursor/*` branches** — auto-merge via `.github/workflows/auto-ship-marker.yml` when checks pass
+- Weekly hygiene: `.github/workflows/agent-maintenance-routine.yml`
+
 ## Repository layout
 
-- Monorepo: app lives in **`apps/web`** (Vite). Supabase config at repo root; **no Prisma** and no database migrate step on Vercel.
+- Monorepo: marketing site in **`apps/web`** (Vite). Desktop app in **`apps/desktop`** (Tauri 2). Supabase config at repo root; **no Prisma** and no database migrate step on Vercel.
 
 **CI on pull requests:** Changes under **`apps/web/`** (and the web CI workflow file) run **`.github/workflows/web-ci.yml`**, which installs with `npm ci` and runs **`npm run build`** — that is the automated test gate today (`tsc -b` typecheck plus Vite production build). After merge to **`main`**, new files under **`supabase/migrations/`** are applied by **`.github/workflows/supabase-migrate.yml`** (not on Vercel).
 
 ## When the user says ship, merge to main, or deploy
 
 1. Create a feature branch from `main` (unless already on one).
-2. Implement the change; run lint/tests when `apps/web/package.json` (or root scripts) define them.
+2. Implement the change; run the verify skill for touched apps.
 3. Commit, push, and open a **pull request** targeting `main`.
-4. **Must** add the HTML comment `<!-- auto-ship -->` (exact string) to the PR description when opening or updating the PR (top or bottom). The **Auto-ship marker and merge** workflow adds label **`auto-merge`** and merges when checks pass in the same run — the user should not add labels manually. You may still run `gh pr edit <number> --add-label auto-merge` (or **`ship`**) as a backup; the marker is primary.
+4. **Must** add the HTML comment `<!-- auto-ship -->` (exact string) to the PR description when opening or updating the PR (top or bottom), **or** use a **`cursor/*`** head branch. The **Auto-ship marker and merge** workflow adds label **`auto-merge`** and merges when checks pass in the same run — the user should not add labels manually. You may still run `gh pr edit <number> --add-label auto-merge` (or **`ship`**) as a backup; the marker is primary.
 5. Optionally enable GitHub auto-merge on the PR when the repo allows it:
    `gh pr merge <number> --auto --squash`
    The **Auto-merge labeled PR** workflow will still squash-merge when checks pass and no review blocks merge.
