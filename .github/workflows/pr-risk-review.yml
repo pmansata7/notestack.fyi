@@ -1,6 +1,6 @@
 # Automatic PR risk reviews via pmansata7/code-review-bot (BDK).
 # Required repo secret: CURSOR_API_KEY (User API key from Cursor dashboard).
-# Pins bot to release tag v0.2.0 via reusable workflow.
+# Pins bot to release tag v0.2.1 via reusable workflow.
 
 name: PR risk review
 
@@ -14,10 +14,10 @@ on:
 
 jobs:
   review:
-    uses: pmansata7/code-review-bot/.github/workflows/pr-risk-review-reusable.yml@v0.2.0
+    uses: pmansata7/code-review-bot/.github/workflows/pr-risk-review-reusable.yml@v0.2.1
     secrets: inherit
     permissions:
       contents: read
       pull-requests: write
     with:
-      bot_ref: v0.2.0
+      bot_ref: v0.2.1
