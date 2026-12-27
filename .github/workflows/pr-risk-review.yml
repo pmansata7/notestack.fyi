@@ -12,13 +12,12 @@ on:
       - '.cursor/**'
       - 'docs/**'
 
-concurrency:
-  group: pr-risk-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   review:
     uses: pmansata7/code-review-bot/.github/workflows/pr-risk-review-reusable.yml@v0.2.0
     secrets: inherit
+    permissions:
+      contents: read
+      pull-requests: write
     with:
       bot_ref: v0.2.0
