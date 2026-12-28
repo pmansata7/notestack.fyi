@@ -1,0 +1,41 @@
+name: Vercel ignore script
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'scripts/vercel-ignore-preview.sh'
+      - 'vercel.json'
+      - '.github/workflows/vercel-ignore-script.yml'
+
+jobs:
+  exit-codes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assert production builds (exit 1) and previews skip (exit 0)
+        run: |
+          set -euo pipefail
+          set +e
+          VERCEL_ENV=production bash scripts/vercel-ignore-preview.sh
+          prod_code=$?
+          VERCEL_ENV=preview bash scripts/vercel-ignore-preview.sh
+          preview_code=$?
+          unset VERCEL_ENV
+          bash scripts/vercel-ignore-preview.sh
+          unset_code=$?
+          set -e
+          if [ "$prod_code" -ne 1 ]; then
+            echo "Expected exit 1 for VERCEL_ENV=production, got ${prod_code}"
+            exit 1
+          fi
+          if [ "$preview_code" -ne 0 ]; then
+            echo "Expected exit 0 for VERCEL_ENV=preview, got ${preview_code}"
+            exit 1
+          fi
+          if [ "$unset_code" -ne 0 ]; then
+            echo "Expected exit 0 for unset VERCEL_ENV, got ${unset_code}"
+            exit 1
+          fi
