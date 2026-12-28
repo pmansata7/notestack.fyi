@@ -6,6 +6,12 @@ set -euo pipefail
 PR="${1:?PR number}"
 IGNORE_WORKFLOWS='^(Auto-ship marker( and merge)?|Auto-merge labeled PR)$'
 
+vercel_preview_skipped=false
+if [[ -f vercel.json ]] && grep -qF 'scripts/vercel-ignore-preview.sh' vercel.json; then
+  vercel_preview_skipped=true
+  echo "Vercel previews skipped via ignoreCommand; Vercel FAILURE on PRs is not blocking."
+fi
+
 echo "Waiting for external checks on PR #${PR}..."
 
 while true; do
@@ -30,12 +36,20 @@ while true; do
       echo "Ignoring Vercel rate limit (not a code failure): ${description}"
       continue
     fi
+    if [[ "$name" == "Vercel" && "$state" == "FAILURE" && "$vercel_preview_skipped" == "true" ]]; then
+      echo "Ignoring Vercel preview deployment (production-only ignoreCommand)."
+      continue
+    fi
 
     case "$state" in
       SUCCESS | SKIPPED | NEUTRAL | "") ;;
       FAILURE | ERROR | CANCELLED)
         if [[ "$name" == "Vercel" && "$description" == *"rate limited"* ]]; then
           echo "Vercel deployment rate-limited (infrastructure); not blocking merge."
+          continue
+        fi
+        if [[ "$name" == "Vercel" && "$vercel_preview_skipped" == "true" ]]; then
+          echo "Vercel preview skipped (production-only); not blocking merge."
           continue
         fi
         echo "Check failed: ${name} (${state})"
