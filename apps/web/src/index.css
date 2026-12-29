@@ -1550,8 +1550,10 @@ body {
   bottom: -3rem;
   width: clamp(14rem, 32vw, 24rem);
   height: auto;
-  opacity: 0.08;
+  max-width: none;
+  opacity: 0.12;
   pointer-events: none;
+  object-fit: contain;
 }
 
 .ns-cta-logo {
