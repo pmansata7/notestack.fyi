@@ -1,46 +1,36 @@
-import { NoteStackMark } from "./NoteStackMark";
-
 type NoteStackLogoProps = {
   className?: string;
   height?: number;
   variant?: "light" | "dark";
 };
 
+const logoSrc = {
+  light: "/brand/notestack-logo-horizontal.png",
+  dark: "/brand/notestack-logo-horizontal-dark.png",
+} as const;
+
 export function NoteStackLogo({
   className = "",
   height = 28,
   variant = "light",
 }: NoteStackLogoProps) {
-  const wordmarkColor = variant === "dark" ? "#f4f1ea" : "#171614";
-  const wordmarkSize = Math.round(height * 0.62);
+  const aspect = variant === "dark" ? 1428 / 370 : 1444 / 386;
 
   return (
-    <span
-      className={`ns-logo ${className}`.trim()}
-      role="img"
-      aria-label="NoteStack"
+    <img
+      src={logoSrc[variant]}
+      alt="NoteStack"
+      className={className}
+      height={height}
+      width={Math.round(height * aspect)}
+      decoding="async"
       style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: Math.max(8, Math.round(height * 0.3)),
+        display: "block",
+        height,
+        width: "auto",
         maxWidth: "100%",
         userSelect: "none",
       }}
-    >
-      <NoteStackMark size={height} variant={variant} />
-      <span
-        style={{
-          fontSize: wordmarkSize,
-          lineHeight: 1,
-          fontWeight: 700,
-          letterSpacing: "-0.035em",
-          color: wordmarkColor,
-          fontFamily: "var(--font-sans, 'Geist', ui-sans-serif, system-ui, sans-serif)",
-          whiteSpace: "nowrap",
-        }}
-      >
-        NoteStack
-      </span>
-    </span>
+    />
   );
 }

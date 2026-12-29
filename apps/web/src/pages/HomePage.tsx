@@ -1,6 +1,5 @@
 import { DownloadButton } from '../components/DownloadButton'
 import { NoteStackLogo } from '../components/NoteStackLogo'
-import { NoteStackMark } from '../components/NoteStackMark'
 import { HeroDemo } from '../components/home/HeroDemo'
 import { Reveal } from '../components/home/Reveal'
 import { WorkflowTabs } from '../components/home/WorkflowTabs'
@@ -418,7 +417,15 @@ function DownloadSection() {
     <section id="download" className="pb-16 sm:pb-24">
       <div className="ns-container">
         <Reveal className="ns-cta">
-          <NoteStackMark size={384} variant="dark" className="ns-cta-mark" />
+          <img
+            src="/brand/notestack-logo-stacked-dark.png"
+            alt=""
+            aria-hidden
+            className="ns-cta-mark"
+            width={384}
+            height={392}
+            decoding="async"
+          />
           <NoteStackLogo height={32} variant="dark" className="ns-cta-logo" />
           <p className="ns-kicker">Download</p>
           <h2 className="ns-section-heading mt-5">

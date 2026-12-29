@@ -14,7 +14,7 @@ NoteStack should communicate **privacy and calm competence** — local-first tru
 |------|------------|
 | **Web** | Vite, React 19, Tailwind 4 (`apps/web`) |
 | **Desktop** | Tauri 2 + React (`apps/desktop`) |
-| **Brand** | Privacy-first messaging consistent across web and desktop |
+| **Brand** | Canva **Notestack Final** lockups under `apps/*/public/brand/`; UI uses `NoteStackLogo` / `NoteStackMark` (PNG assets, not inline SVG) |
 
 ## Surfaces
 
