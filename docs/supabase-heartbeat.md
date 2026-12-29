@@ -37,7 +37,7 @@ Workflow `.github/workflows/supabase-heartbeat-alert.yml` runs when **Supabase h
 
 ### Weekly audit
 
-Workflow `.github/workflows/supabase-heartbeat-weekly-audit.yml` runs **Mondays at 16:00 UTC**. It inspects the last 50 **Supabase heartbeat** runs and **fails** if any UTC calendar day in the **last 7 days** had zero successful runs (scheduled and manual dispatches count the same). A failed audit can trigger the alert workflow above.
+Workflow `.github/workflows/supabase-heartbeat-weekly-audit.yml` runs **Mondays at 16:00 UTC**. It inspects the last 50 **Supabase heartbeat** runs and **fails** if any UTC calendar day in the **last 7 completed UTC days** (excluding the current UTC day) had zero successful runs (scheduled and manual dispatches count the same). A failed audit can trigger the alert workflow above.
 
 ### Vercel cron (second pinger)
 
