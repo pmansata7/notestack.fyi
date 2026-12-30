@@ -30,6 +30,19 @@ if [ -z "$latest_risk_body" ]; then
   exit 1
 fi
 
+blocker_count="$(
+  printf '%s' "$latest_risk_body" | awk '
+    /^### Blockers$/ { in_blockers = 1; next }
+    /^### / { in_blockers = 0 }
+    in_blockers && /^- / { count++ }
+    END { print count + 0 }
+  '
+)"
+if [ "$blocker_count" -gt 0 ]; then
+  echo "PR risk review lists ${blocker_count} blocker(s); not merging."
+  exit 1
+fi
+
 parsed_score="$(
   printf '%s' "$latest_risk_body" | sed -n 's/.*\*\*Score:\*\* \([0-9][0-9]*\)\/100.*/\1/p' | head -1
 )"
