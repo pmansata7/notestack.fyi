@@ -95,11 +95,7 @@ jobs:
 
           bash scripts/wait-for-external-pr-checks.sh "$PR"
 
-          decision="$(gh pr view "$PR" --json reviewDecision -q .reviewDecision)"
-          if [ "$decision" = "CHANGES_REQUESTED" ]; then
-            echo "A review requested changes; not merging."
-            exit 1
-          fi
+          bash scripts/check-pr-review-merge-gate.sh "$PR"
 
           mergeable="$(gh pr view "$PR" --json mergeable -q .mergeable)"
           if [ "$mergeable" != "MERGEABLE" ]; then
