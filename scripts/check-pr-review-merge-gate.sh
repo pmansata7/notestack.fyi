@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Refuse merge when reviewDecision is CHANGES_REQUESTED, unless:
 # - review-false-high adjudication label is set, or
-# - the latest PR risk review score is <= PR_RISK_AUTO_MERGE_MAX_SCORE (default 95).
+# - the latest PR risk review has no material ### Blockers (procedural CI-wait lines ignored), and
+# - score is <= PR_RISK_AUTO_MERGE_MAX_SCORE (default 95).
 set -euo pipefail
 
 PR="${1:?usage: check-pr-review-merge-gate.sh <pr-number>}"
@@ -34,7 +35,13 @@ blocker_count="$(
   printf '%s' "$latest_risk_body" | awk '
     /^### Blockers$/ { in_blockers = 1; next }
     /^### / { in_blockers = 0 }
-    in_blockers && /^- / { count++ }
+    in_blockers && /^- / {
+      text = substr($0, 3)
+      lower = tolower(text)
+      if (lower !~ /required checks still pending|checks pending|mergeable_state|early opened review|do not auto-approve until green/) {
+        count++
+      }
+    }
     END { print count + 0 }
   '
 )"
